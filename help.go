@@ -50,7 +50,19 @@ ul{padding-left:22px;color:#aaaabc;line-height:1.75}.note{font-size:.9rem}
 </section>
 <section class="card">
 <h2>scrcpy / connect to an app device</h2>
-<p>Install both <code>adb</code> (Android platform-tools) and <code>scrcpy</code> on the CrossBoard computer. Register/connect the app device, enable and make ADB-over-TCP reachable on port <code>2004</code>, then press <code>Alt+K</code> on the computer. The app device must be reachable directly from the computer; a CrossBoard Cloudflare web tunnel does not tunnel ADB traffic.</p>
+<p><strong>Pairing flow:</strong> press <code>p</code> in the terminal dashboard to generate an eight-digit code. The app sends one <code>POST</code> request to <code>/device/pair</code> with that code in the <code>X-CrossBoard-Pairing-Code</code> header. The first valid request wins; CrossBoard consumes the code, remembers the request's source IP, and returns it as JSON. Example request:</p>
+<pre>POST /device/pair HTTP/1.1
+Host: crossboard-pc:5050
+X-CrossBoard-Pairing-Code: PAIRING_CODE
+Content-Length: 0</pre>
+<p>Successful response (<code>200 OK</code>):</p>
+<pre>Content-Type: application/json; charset=utf-8
+
+{"device_ip":"192.168.1.42"}</pre>
+<p>A missing, invalid, or already-used code returns <code>401 Unauthorized</code>; other HTTP methods return <code>405 Method Not Allowed</code>. Press <code>p</code> again to replace an unused code. The current device stays paired until another client successfully uses the new code; then that client's IP becomes active. The pending code and paired IP are saved in <code>device_app.json</code> beside CrossBoard's user config, so they survive restarts. A pending code remains valid until used or replaced; the cached paired IP remains active until a new client successfully pairs. Pairing stores only the IP seen by the server, so devices sharing one visible IP cannot be distinguished. No pairing code is needed on later requests.</p>
+<p>For clipboard sync, CrossBoard calls the paired app's HTTP server at the configured device port: <code>POST /postclipboard</code> sends plain text with <code>Content-Type: text/plain; charset=utf-8</code>; <code>GET /getclipboard</code> expects plain-text clipboard data. Both app endpoints should return a successful 2xx status. The app server must be reachable directly from this computer.</p>
+<p>Install both <code>adb</code> (Android platform-tools) and <code>scrcpy</code> on the CrossBoard computer. Enable and make ADB-over-TCP reachable on port <code>2004</code>, then press <code>Alt+K</code> on the computer. The app device must be reachable directly from the co
+mputer; a CrossBoard Cloudflare web tunnel does not tunnel ADB traffic.</p>
 <p><a href="https://github.com/Genymobile/scrcpy/blob/master/doc/README.md#installation" target="_blank" rel="noopener noreferrer">scrcpy installation guide ↗</a> · <a href="https://developer.android.com/tools/adb" target="_blank" rel="noopener noreferrer">Android Debug Bridge guide ↗</a></p>
 </section>
 <section class="card">
@@ -70,7 +82,7 @@ sudo ufw allow from 192.168.0.0/16 to any port {{SERVER_PORT}} proto tcp</pre>
 <section class="card">
 <h2>Global keyboard shortcuts</h2>
 <p>Global shortcuts are listened for by the CrossBoard computer and require the terminal/application to remain running. The browser dashboard's own keys only work while its terminal is focused.</p>
-<ul><li><code>Alt+C</code>: send Ctrl+Shift+C to copy the selected text on the PC, then send that text to the registered app device. This avoids Ctrl+C's interrupt behavior in terminals; the focused application must support Ctrl+Shift+C for copying.</li><li><code>Alt+V</code>: request the app clipboard; if the device responds before the configured request timeout, CrossBoard writes it to the PC clipboard and sends Ctrl+V to paste into the focused app.</li><li><code>Alt+K</code>: start scrcpy for the registered app device.</li></ul>
+<ul><li><code>Alt+C</code>: send Ctrl+Shift+C to copy the selected text on the PC, then send that text to the paired app device. This avoids Ctrl+C's interrupt behavior in terminals; the focused application must support Ctrl+Shift+C for copying.</li><li><code>Alt+V</code>: request the app clipboard; if the device responds before the configured request timeout, CrossBoard writes it to the PC clipboard and sends Ctrl+V to paste into the focused app.</li><li><code>Alt+K</code>: start scrcpy for the paired app device.</li></ul>
 <ul>
 <li><strong>Linux:</strong> the CrossBoard user needs read access to keyboard event devices under <code>/dev/input/event*</code>. A common setup is adding the user to the <code>input</code> group, then logging out/in and restarting CrossBoard. This permits system-wide keyboard-event access; grant it only to trusted users.</li>
 <li><strong>Windows:</strong> check that security software or policy is not blocking the global keyboard hook; restart CrossBoard after changing permissions.</li>

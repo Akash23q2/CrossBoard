@@ -3,41 +3,34 @@ package main
 import "testing"
 
 func TestActiveCastDeviceUsesRegisteredAppIP(t *testing.T) {
-	uuid, err := newDeviceUUID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	device := deviceIdentity{UUID: uuid, IP: "192.0.2.42"}
-	deviceIdentities.Lock()
-	previousActive := activeDeviceUUID
-	deviceIdentities.byUUID[uuid] = device
-	activeDeviceUUID = uuid
-	deviceIdentities.Unlock()
+	pairedDevice.Lock()
+	previousActive := pairedDevice.ip
+	pairedDevice.ip = "192.0.2.42"
+	pairedDevice.Unlock()
 	t.Cleanup(func() {
-		deviceIdentities.Lock()
-		delete(deviceIdentities.byUUID, uuid)
-		activeDeviceUUID = previousActive
-		deviceIdentities.Unlock()
+		pairedDevice.Lock()
+		pairedDevice.ip = previousActive
+		pairedDevice.Unlock()
 	})
 
 	got, err := activeCastDeviceIP()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != device.IP {
-		t.Fatalf("activeCastDeviceIP() = %q, want registered IP %q", got, device.IP)
+	if got != "192.0.2.42" {
+		t.Fatalf("activeCastDeviceIP() = %q, want paired IP %q", got, "192.0.2.42")
 	}
 }
 
 func TestActiveCastDeviceRequiresRegisteredIPv4(t *testing.T) {
-	deviceIdentities.Lock()
-	previousActive := activeDeviceUUID
-	activeDeviceUUID = ""
-	deviceIdentities.Unlock()
+	pairedDevice.Lock()
+	previousActive := pairedDevice.ip
+	pairedDevice.ip = ""
+	pairedDevice.Unlock()
 	t.Cleanup(func() {
-		deviceIdentities.Lock()
-		activeDeviceUUID = previousActive
-		deviceIdentities.Unlock()
+		pairedDevice.Lock()
+		pairedDevice.ip = previousActive
+		pairedDevice.Unlock()
 	})
 
 	if _, err := activeCastDeviceIP(); err == nil {

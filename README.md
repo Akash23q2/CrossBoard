@@ -80,15 +80,55 @@ The companion Android app provides features beyond the browser client:
 
 Install `adb` (Android platform-tools) and [scrcpy](https://github.com/Genymobile/scrcpy/blob/master/doc/README.md#installation) on the CrossBoard computer and enable ADB over TCP on the Android device for screen mirroring. Device availability and network reachability are required for app control and clipboard sync.
 
+### Pair an app device
+
+Pairing is a one-time exchange between the app and the CrossBoard computer:
+
+1. On the computer, press `p` in the CrossBoard terminal dashboard. CrossBoard generates and displays an eight-digit code.
+2. The app sends a `POST` request to the computer's `/device/pair` endpoint, including the displayed code in the `X-CrossBoard-Pairing-Code` header. The request must reach the computer directly over a network path that supports the app-to-computer connection.
+3. CrossBoard checks the code, records the IP address it sees for the app, consumes the code, and makes that IP the active app device. The first valid request wins if multiple clients submit the same code concurrently.
+4. The app reads the returned IP and considers pairing complete. It does not need to send the code again: CrossBoard uses the paired IP for subsequent clipboard and scrcpy requests.
+
+Example pairing request (replace `PAIRING_CODE` with the code shown in the terminal and the URL with the computer's reachable address):
+
+```http
+POST /device/pair HTTP/1.1
+Host: crossboard-pc:5050
+X-CrossBoard-Pairing-Code: PAIRING_CODE
+Content-Length: 0
+```
+
+On success, CrossBoard responds with HTTP `200 OK`, `Content-Type: application/json`, and the peer IP it observed:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+
+{"device_ip":"192.168.1.42"}
+```
+
+If the code is missing, invalid, replaced by a newer code, or already used, pairing fails with HTTP `401 Unauthorized` and a plain-text error message. A non-POST request receives HTTP `405 Method Not Allowed`. A new press of `p` replaces any unused code; the currently paired device stays active until a client successfully pairs with the new code, at which point it is replaced. The pending code and paired IP are saved in `device_app.json` next to CrossBoard's user configuration, so both survive application restarts. A pending code remains usable after restart until used or replaced by pressing `p`; the cached paired IP remains active until a different client successfully pairs.
+
+Only one app device is active at a time. Pairing records the IP address visible to the CrossBoard server, not a unique device identity. Devices sharing the same visible IP (for example, behind the same NAT) cannot be distinguished. The app's HTTP server must be reachable from the computer at the configured device port. CrossBoard sends these requests to that app server:
+
+| Request from CrossBoard | App behavior |
+| --- | --- |
+| `POST http://<device-ip>:<device-port>/postclipboard` with `Content-Type: text/plain; charset=utf-8` and the clipboard text as the request body | Put the body text on the phone clipboard and return any successful 2xx response. |
+| `GET http://<device-ip>:<device-port>/getclipboard` | Return the phone clipboard as `text/plain; charset=utf-8` with a successful 2xx response. |
+
+The device port defaults to `80` and is configurable in CrossBoard Settings. The phone must be directly reachable from the computer for clipboard sync and ADB; a Cloudflare web tunnel does not provide that device-to-computer network path.
+
+The app-list upload and query contract is documented in [DEVICE_APPS_API.md](DEVICE_APPS_API.md). After pairing, upload the app list once with `POST /device-apps`; CrossBoard caches the list for that paired IP until a different IP is paired.
+
 ## Desktop shortcuts
 
 These shortcuts are handled by the computer running CrossBoard:
 
 | Shortcut | Action |
 | --- | --- |
-| `Alt+C` | Send Ctrl+Shift+C to copy selected text in the focused PC app, then send it to the registered app device. |
+| `Alt+C` | Send Ctrl+Shift+C to copy selected text in the focused PC app, then send it to the paired app device. |
 | `Alt+V` | Fetch device clipboard text, write it to the PC clipboard, then paste into the focused PC app. |
-| `Alt+K` | Connect to the registered app device over ADB TCP port `2004` and start scrcpy. |
+| `Alt+K` | Connect to the paired app device over ADB TCP port `2004` and start scrcpy. |
 
 Keep the relevant PC application focused when using clipboard shortcuts. `Alt+C` sends Ctrl+Shift+C, avoiding Ctrl+C's interrupt behavior in terminals; the focused application must support Ctrl+Shift+C to copy selected text. The device must return clipboard data before the configured request timeout for `Alt+V` to trigger the paste.
 
@@ -121,12 +161,13 @@ In an interactive terminal, CrossBoard opens a dashboard with the LAN QR code vi
 | Key | Action |
 | --- | --- |
 | `h` | Open the web help page |
+| `p` | Generate an app-device pairing code |
 | `?` | Show global desktop shortcuts |
 | `t` | Toggle between LAN and Cloudflare QR codes |
 | `r` | Redraw the dashboard |
 | `s` | Open local settings |
 | `l` | Open recent logs |
-| `k` | Start scrcpy for the registered app device |
+| `k` | Start scrcpy for the paired app device |
 | `q` | Exit CrossBoard |
 
 Dashboard keys work while the terminal is focused. Non-interactive launches print regular logs instead.

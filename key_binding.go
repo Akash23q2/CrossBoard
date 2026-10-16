@@ -25,6 +25,7 @@ const (
 var (
 	clipboardShortcutMu         sync.Mutex
 	globalHotkeySuppressedUntil atomic.Int64
+	clipboardMarkerSequence     atomic.Uint64
 )
 
 func runClipboardBinding(action func(deviceIdentity) error) {
@@ -47,12 +48,8 @@ func sendPCClipboardToDevice(device deviceIdentity) error {
 	if err != nil {
 		return fmt.Errorf("could not save existing PC clipboard: %w", err)
 	}
-	markerID, err := newDeviceUUID()
-	if err != nil {
-		return fmt.Errorf("could not prepare clipboard selection: %w", err)
-	}
 	// The clipboard watcher ignores identical consecutive text; a marker lets it detect selecting the same text twice.
-	marker := clipboardMarkerPrefix + markerID
+	marker := fmt.Sprintf("%s%d-%d", clipboardMarkerPrefix, time.Now().UnixNano(), clipboardMarkerSequence.Add(1))
 	if err := writeClipboard(marker); err != nil {
 		restoreClipboardIfUnchanged(marker, previousClipboard)
 		return fmt.Errorf("could not prepare PC clipboard for selected-text copy: %w", err)
@@ -175,6 +172,8 @@ func globalHotkeysSuppressed() bool {
 }
 
 func runDesktopShortcut(action string) {
+	// LOGGING ??//
+	openDeviceAppManagerWindow()
 	switch action {
 	case "scrcpy":
 		if err := castActiveAppDevice(); err != nil {

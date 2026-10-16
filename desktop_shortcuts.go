@@ -51,18 +51,18 @@ func castActiveAppDevice() error {
 	if err := startScrcpy(ip, "", false, false); err != nil {
 		return fmt.Errorf("could not start scrcpy for app device %s: %w", ip, err)
 	}
-	appLogf("started scrcpy for registered app device %s on ADB TCP port %s", ip, scrcpyTCPPort)
+	appLogf("started scrcpy for paired app device %s on ADB TCP port %s", ip, scrcpyTCPPort)
 	return nil
 }
 
 func activeCastDeviceIP() (string, error) {
 	device, ok := activeDevice()
 	if !ok {
-		return "", fmt.Errorf("no app device is registered")
+		return "", fmt.Errorf("no app device is paired; press p in the terminal to pair one")
 	}
 	ip := net.ParseIP(device.IP)
 	if ip == nil || ip.To4() == nil {
-		return "", fmt.Errorf("registered app device IP %q is not IPv4; scrcpy requires IPv4", device.IP)
+		return "", fmt.Errorf("paired app device IP %q is not IPv4; scrcpy requires IPv4", device.IP)
 	}
 	return ip.To4().String(), nil
 }

@@ -69,33 +69,6 @@ func castHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("scrcpy started"))
 }
 
-func startScrcpy(ip, packageName string, screenOff, isPotrait bool) error {
-	if err := ensureADBConnected(ip); err != nil {
-		return fmt.Errorf("ADB connection failed: %w", err)
-	}
-	scrcpyProcesses.Lock()
-	args := scrcpyArgs(ip, packageName, screenOff, isPotrait, len(scrcpyProcesses.active) > 0)
-	cmd := exec.Command("scrcpy", args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		scrcpyProcesses.Unlock()
-		appLogf("could not start scrcpy: %v", err)
-		return err
-	}
-	scrcpyProcesses.active[cmd.Process.Pid] = cmd.Process
-	scrcpyProcesses.Unlock()
-	go func() {
-		defer func() {
-			scrcpyProcesses.Lock()
-			delete(scrcpyProcesses.active, cmd.Process.Pid)
-			scrcpyProcesses.Unlock()
-		}()
-		_ = cmd.Wait()
-	}()
-	return nil
-}
-
 func castOptions(r *http.Request) (bool, bool, error) {
 	var body struct {
 		ScreenOff *bool `json:"screen_off"`
@@ -168,7 +141,59 @@ func ensureADBConnected(ip string) error {
 	return nil
 }
 
-func stopScrcpy(w http.ResponseWriter) {
+type scrcpyLaunchOptions struct {
+	Package   string // empty = mirror the entire screen
+	ScreenOff bool
+	Portrait  bool
+	NoAudio   bool
+}
+
+func startScrcpy(ip, packageName string, screenOff, isPotrait bool) error {
+	return startScrcpyWithOptions(ip, scrcpyLaunchOptions{
+		Package:   packageName,
+		ScreenOff: screenOff,
+		Portrait:  isPotrait,
+	})
+}
+
+func startScrcpyWithOptions(ip string, opts scrcpyLaunchOptions) error {
+	if err := ensureADBConnected(ip); err != nil {
+		return fmt.Errorf("ADB connection failed: %w", err)
+	}
+	scrcpyProcesses.Lock()
+	// A second session is always muted, as before, so audio is not duplicated.
+	noAudio := opts.NoAudio || len(scrcpyProcesses.active) > 0
+	args := scrcpyArgs(ip, opts.Package, opts.ScreenOff, opts.Portrait, noAudio)
+	cmd := exec.Command("scrcpy", args...)
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		scrcpyProcesses.Unlock()
+		appLogf("could not start scrcpy: %v", err)
+		return err
+	}
+	scrcpyProcesses.active[cmd.Process.Pid] = cmd.Process
+	scrcpyProcesses.Unlock()
+	go func() {
+		defer func() {
+			scrcpyProcesses.Lock()
+			delete(scrcpyProcesses.active, cmd.Process.Pid)
+			scrcpyProcesses.Unlock()
+		}()
+		_ = cmd.Wait()
+	}()
+	return nil
+}
+
+func activeScrcpyCount() int {
+	scrcpyProcesses.Lock()
+	defer scrcpyProcesses.Unlock()
+	return len(scrcpyProcesses.active)
+}
+
+// stopAllScrcpy asks every tracked scrcpy process to exit, then force-kills
+// any that are still running after a short grace period.
+func stopAllScrcpy() (int, error) {
 	scrcpyProcesses.Lock()
 	processes := make([]*os.Process, 0, len(scrcpyProcesses.active))
 	for _, process := range scrcpyProcesses.active {
@@ -179,16 +204,40 @@ func stopScrcpy(w http.ResponseWriter) {
 	var stopErrors []string
 	for _, process := range processes {
 		if err := process.Signal(os.Interrupt); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			stopErrors = append(stopErrors, err.Error())
+			// Interrupt is not supported on every platform; fall back to Kill.
+			if killErr := process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
+				stopErrors = append(stopErrors, killErr.Error())
+			}
 		}
 	}
+	if len(processes) > 0 {
+		go func() {
+			time.Sleep(3 * time.Second)
+			scrcpyProcesses.Lock()
+			defer scrcpyProcesses.Unlock()
+			for _, process := range processes {
+				if _, stillRunning := scrcpyProcesses.active[process.Pid]; stillRunning {
+					_ = process.Kill()
+				}
+			}
+		}()
+	}
 	if len(stopErrors) > 0 {
-		writeCastError(w, http.StatusInternalServerError, "stop_failed", strings.Join(stopErrors, "; "))
+		return len(processes), errors.New(strings.Join(stopErrors, "; "))
+	}
+	return len(processes), nil
+}
+
+func stopScrcpy(w http.ResponseWriter) {
+	count, err := stopAllScrcpy()
+	if err != nil {
+		writeCastError(w, http.StatusInternalServerError, "stop_failed", err.Error())
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"success": true,
 		"message": "scrcpy stop signal sent",
+		"stopped": count,
 	})
 }
 

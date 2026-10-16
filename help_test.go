@@ -37,6 +37,12 @@ func TestHelpPageRendersGuidesAndConfiguredPort(t *testing.T) {
 		"rel=\"noopener noreferrer\"",
 		"Alt+C",
 		"Ctrl+Shift+C",
+		"X-CrossBoard-Pairing-Code",
+		"PAIRING_CODE",
+		`"device_ip":"192.168.1.42"`,
+		"401 Unauthorized",
+		"/postclipboard",
+		"/getclipboard",
 		"onclick=\"window.close()\"",
 		">Close</button>",
 	} {
