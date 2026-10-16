@@ -17,6 +17,9 @@ func main() {
 	if err := loadAppConfig(); err != nil {
 		appLogf("could not load configuration; using defaults: %v", err)
 	}
+	if err := loadDeviceAppState(); err != nil {
+		appLogf("could not load paired app state: %v", err)
+	}
 	serverListenPort = currentAppConfig().ServerPort
 	appHome, err = os.Executable()
 	if err != nil {
@@ -33,7 +36,9 @@ func main() {
 	http.HandleFunc("/platform", getPlatform)
 	http.HandleFunc("/clipboard", getClipboard)
 	http.HandleFunc("/clipboard/send", sendClipboard)
-	http.HandleFunc("/device/connect", connectDevice)
+	http.HandleFunc("/device/pair", pairDevice)
+	http.HandleFunc("/device-apps", deviceAppsHandler)
+	http.HandleFunc("/device-apps/", deviceAppsHandler)
 	http.HandleFunc("/help", helpPage)
 	http.HandleFunc("/settings", settingsPage)
 	http.HandleFunc("/api/config", appConfigHandler)
@@ -45,6 +50,15 @@ func main() {
 	http.HandleFunc("/uploadfile", uploadFile)
 	http.HandleFunc("/cast/", castHandler)
 	http.HandleFunc("/", root) // Register "/" LAST so specific routes take priority
+
+	// TESTING SEPARATE WINDOW LAUNCHER FOR APPS //
+	http.HandleFunc("/apps-manager", deviceAppManagerPage)
+	http.HandleFunc("/apps-manager/open", deviceAppManagerOpenHandler)
+	http.HandleFunc("/api/device-apps-view", deviceAppsViewHandler)
+
+	http.HandleFunc("/apps-manager/launch", deviceAppLaunchHandler)
+	http.HandleFunc("/apps-manager/stop", deviceAppStopHandler)
+	http.HandleFunc("/api/scrcpy-status", scrcpyStatusHandler)
 
 	//start the server
 	appLogf("starting CrossBoard server")
@@ -63,7 +77,7 @@ func main() {
 
 	serverErrors := make(chan error, 1)
 	go func() {
-		serverErrors <- http.ListenAndServe(fmt.Sprintf("0.0.0.0:%d", serverListenPort), appIdentityMiddleware(http.DefaultServeMux))
+		serverErrors <- http.ListenAndServe(fmt.Sprintf("0.0.0.0:%d", serverListenPort), http.DefaultServeMux)
 	}()
 
 	if interactiveTerminal {

@@ -142,3 +142,25 @@ func TestDashboardRefreshShortcutRedrawsWithoutReprintingQR(t *testing.T) {
 		t.Fatalf("refreshed dashboard is missing the LAN QR: %q", view)
 	}
 }
+
+func TestDashboardPairShortcutDisplaysGeneratedCode(t *testing.T) {
+	resetPairingState(t)
+	model := dashboardModel{width: 100, height: 30}
+	updated, command := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	if command == nil {
+		t.Fatal("pair shortcut should generate a pairing code")
+	}
+	message := command()
+	updated, _ = updated.Update(message)
+	model = updated.(dashboardModel)
+	code, _ := pairingStatus()
+	if code == "" || model.pairingCode != code {
+		t.Fatalf("dashboard pairing code = %q, stored code = %q", model.pairingCode, code)
+	}
+	view := model.View()
+	for _, want := range []string{"Pairing code: " + code, "/device/pair", pairingCodeHeader} {
+		if !strings.Contains(view, want) {
+			t.Errorf("pairing dashboard is missing %q", want)
+		}
+	}
+}

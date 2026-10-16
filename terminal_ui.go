@@ -23,11 +23,21 @@ type dashboardModel struct {
 	status        string
 	showShortcuts bool
 	showTunnelQR  bool
+	pairingCode   string
+	pairedIP      string
 	serverDone    <-chan error
 }
 
-type dashboardLogsMsg []appLogEntry
+type dashboardLogsMsg struct {
+	entries     []appLogEntry
+	pairingCode string
+	pairedIP    string
+}
 type dashboardActionMsg string
+type dashboardPairingStateMsg struct {
+	code string
+	ip   string
+}
 type dashboardServerErrorMsg error
 
 func runTerminalDashboard(serverDone <-chan error) error {
@@ -49,8 +59,14 @@ func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = message.Width, message.Height
 	case dashboardLogsMsg:
-		m.logs = message
+		m.logs = message.entries
+		m.pairingCode = message.pairingCode
+		m.pairedIP = message.pairedIP
 		return m, refreshDashboardLogs()
+	case dashboardPairingStateMsg:
+		m.pairingCode = message.code
+		m.pairedIP = message.ip
+		m.status = "Pairing code generated; enter it in the app"
 	case dashboardActionMsg:
 		m.status = string(message)
 	case dashboardServerErrorMsg:
@@ -66,6 +82,8 @@ func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "CrossBoard is running"
 		case "k":
 			return m, doDashboardAction("scrcpy")
+		case "p":
+			return m, doDashboardAction("pair")
 		case "l":
 			return m, doDashboardAction("logs")
 		case "r":
@@ -104,6 +122,21 @@ func (m dashboardModel) View() string {
 	}
 	out.WriteString(dashboardPanelStyle.Render(qrText))
 	out.WriteString("\n")
+	if m.pairingCode != "" || m.pairedIP != "" {
+		var pairing strings.Builder
+		if m.pairedIP != "" {
+			pairing.WriteString("Paired app device: " + m.pairedIP)
+		}
+		if m.pairingCode != "" {
+			if pairing.Len() > 0 {
+				pairing.WriteByte('\n')
+			}
+			pairing.WriteString("Pairing code: " + m.pairingCode + "\n")
+			pairing.WriteString("In the app, press pair and enter the code to connect.")
+		}
+		out.WriteString(dashboardPanelStyle.Render(pairing.String()))
+		out.WriteString("\n")
+	}
 	out.WriteString(dashboardMutedStyle.Render("  ? see global shortcuts · t toggle LAN/tunnel QR") + "\n")
 	if m.showShortcuts {
 		out.WriteString("\n" + dashboardTitleStyle.Render("GLOBAL SHORTCUTS") + "\n")
@@ -112,6 +145,9 @@ func (m dashboardModel) View() string {
 	out.WriteString("\n" + dashboardTitleStyle.Render("RECENT LOGS") + "\n")
 
 	logLimit := m.height - 19
+	if m.pairingCode != "" || m.pairedIP != "" {
+		logLimit -= 4
+	}
 	if m.showShortcuts {
 		logLimit -= 8
 	}
@@ -130,13 +166,13 @@ func (m dashboardModel) View() string {
 	if len(m.logs) == 0 {
 		out.WriteString(dashboardMutedStyle.Render("  Waiting for log entries…\n"))
 	}
-	out.WriteString("\n" + dashboardMutedStyle.Render("k scrcpy · l logs · r refresh screen · s settings · ? global shortcuts · h help · q quit"))
+	out.WriteString("\n" + dashboardMutedStyle.Render("p pair app · k scrcpy · l logs · r refresh screen · s settings · ? global shortcuts · h help · q quit"))
 	return out.String()
 }
 
 func renderGlobalShortcuts() string {
 	lines := [][2]string{
-		{"Alt+C", "send Ctrl+Shift+C to copy selected PC text, then send it to the registered app device"},
+		{"Alt+C", "send Ctrl+Shift+C to copy selected PC text, then send it to the paired app device"},
 		{"Alt+V", "fetch app clipboard, copy it to the PC, then paste"},
 		{"Alt+K", "connect over ADB TCP :2004 and start scrcpy"},
 	}
@@ -149,7 +185,8 @@ func renderGlobalShortcuts() string {
 
 func refreshDashboardLogs() tea.Cmd {
 	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg {
-		return dashboardLogsMsg(recentAppLogs())
+		code, ip := pairingStatus()
+		return dashboardLogsMsg{entries: recentAppLogs(), pairingCode: code, pairedIP: ip}
 	})
 }
 
@@ -165,7 +202,10 @@ func waitForDashboardServer(serverDone <-chan error) tea.Cmd {
 func doDashboardAction(action string) tea.Cmd {
 	return func() tea.Msg {
 		var err error
+		var code string
 		switch action {
+		case "pair":
+			code, err = createPairingCode()
 		case "scrcpy":
 			err = castActiveAppDevice()
 		case "logs":
@@ -176,6 +216,10 @@ func doDashboardAction(action string) tea.Cmd {
 		if err != nil {
 			appLogf("terminal action %s failed: %v", action, err)
 			return dashboardActionMsg(action + " failed: " + err.Error())
+		}
+		if action == "pair" {
+			_, ip := pairingStatus()
+			return dashboardPairingStateMsg{code: code, ip: ip}
 		}
 		return dashboardActionMsg(action + " complete")
 	}
