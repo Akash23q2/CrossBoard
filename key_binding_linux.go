@@ -169,7 +169,7 @@ func processEvdevKey(code uint16, value int32) {
 	case "receive":
 		go runClipboardBinding(receiveDeviceClipboard)
 	case "scrcpy":
-		go runDesktopShortcut(action)
+		go runDesktopShortcut()
 	}
 }
 
