@@ -171,15 +171,10 @@ func globalHotkeysSuppressed() bool {
 	return time.Now().UnixNano() < globalHotkeySuppressedUntil.Load()
 }
 
-func runDesktopShortcut(action string) {
+func runDesktopShortcut() {
 	// LOGGING ??//
 	openDeviceAppManagerWindow()
-	switch action {
-	case "scrcpy":
-		if err := castActiveAppDevice(); err != nil {
-			appLogf("scrcpy shortcut failed: %v", err)
-		}
-	}
+
 }
 
 func openDesktopPage(path string) {
