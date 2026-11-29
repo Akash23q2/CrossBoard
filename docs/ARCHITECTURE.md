@@ -2,25 +2,11 @@
 
 CrossBoard is a Go desktop server. It provides HTTP endpoints and a WebSocket interface for a companion Android client, serves the browser interface, and bridges requests to desktop capabilities.
 
-```mermaid
-flowchart LR
-    Android["Android companion"]
-    Server["CrossBoard Go server"]
-    Browser["Browser client"]
-    Auth["Pairing and JWT validation"]
-    Files["Configured shared folder"]
-    Desktop["Clipboard and input"]
-    Cast["ADB and scrcpy"]
-    Tunnel["Optional cloudflared process"]
+<p align="center">
+  <img src="../resources/crossboard-terminal.png" width="860" alt="CrossBoard terminal dashboard">
+</p>
 
-    Android <-->|"HTTP + WebSocket"| Auth
-    Auth <--> Server
-    Browser <--> Server
-    Server <--> Files
-    Server <--> Desktop
-    Server --> Cast
-    Tunnel --> Server
-```
+The Android companion and browser client connect to the server over the local network or an optional Cloudflare Tunnel. The server validates app requests, reads and writes the configured shared folder, handles clipboard and input actions, and launches ADB/`scrcpy` sessions on Android devices.
 
 ## Main components
 

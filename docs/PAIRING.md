@@ -1,22 +1,6 @@
 # Pairing and authentication
 
-The desktop server accepts one active pair. Starting a new pair advances the stored version, which revokes tokens issued for an earlier version.
-
-```mermaid
-sequenceDiagram
-    participant Operator
-    participant Server as Desktop server
-    participant App as Android companion
-
-    Operator->>Server: Press p
-    Server-->>Operator: Temporary pairing code
-    Operator->>App: Enter code and server address
-    App->>Server: POST /pair
-    Server->>Server: Validate code; increment version
-    Server-->>App: Signed JWT with pair_id and ver
-    App->>Server: Authorization: Bearer token
-    Server->>Server: Verify HS256 signature and current ver
-```
+The desktop server accepts one active pair. Press `p` in the terminal dashboard to create a temporary code, enter it in the Android companion app, and send `POST /pair` with the server address. Starting a new pair increments the stored version and revokes tokens issued for the earlier version.
 
 ## Pair request
 

@@ -31,41 +31,17 @@ The companion app is Android-only; this project does not include an iPhone or iP
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Android["Android companion"]
-    PC["CrossBoard desktop server"]
-    Browser["Browser client"]
-    ADB["ADB + scrcpy"]
-    Files["Configured shared folder"]
-    Tunnel["Optional Cloudflare Tunnel"]
+<p align="center">
+  <img src="resources/crossboard-terminal.png" width="860" alt="CrossBoard terminal dashboard">
+</p>
 
-    Android <-->|"HTTP / WebSocket\nJWT-authenticated"| PC
-    Browser <-->|"HTTP / WebSocket"| PC
-    PC <--> Files
-    PC --> ADB
-    Tunnel --> PC
-```
+The desktop server is the hub. The Android companion connects over HTTP and WebSocket, the browser client handles local web access, ADB and `scrcpy` provide Android casting, and the optional Cloudflare Tunnel exposes the server outside the local network. File requests stay inside the configured shared folder.
 
 ### Pairing
 
-```mermaid
-sequenceDiagram
-    participant User
-    participant App as Android companion
-    participant Server as CrossBoard server
+Press `p` in the terminal dashboard to create a temporary pairing code. Enter that code in the Android companion app, then the app sends `POST /pair` to the desktop server. A successful pairing issues a signed JWT and advances the pair version. Re-pairing revokes older tokens.
 
-    User->>Server: Press p to start pairing
-    Server-->>User: Temporary numeric code
-    User->>App: Enter the code
-    App->>Server: POST /pair
-    Server->>Server: Validate code and advance pair version
-    Server-->>App: Signed JWT
-    App->>Server: Authenticated requests
-    Server->>Server: Verify signature and current version
-```
-
-The server stores its signing key and current pair metadata in the user configuration directory. Protected requests must include the JWT and both app marker headers. The Android companion is expected to store its token securely; client-side Android code is outside this repository.
+The server stores its signing key and pair metadata in the user configuration directory. Protected requests must include the JWT and both app marker headers. The Android companion is expected to store its token securely; client-side Android code is outside this repository.
 
 ## Comparison
 
