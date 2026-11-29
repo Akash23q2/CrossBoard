@@ -188,6 +188,36 @@ func deviceAppStopHandler(w http.ResponseWriter, r *http.Request) {
 	appManagerJSON(w, http.StatusOK, map[string]any{"success": true, "stopped": stopped})
 }
 
+// POST /apps-manager/refresh-apps
+func deviceAppRefreshHandler(w http.ResponseWriter, r *http.Request) {
+	if !appManagerGuard(w, r, http.MethodPost) {
+		return
+	}
+	count, err := refreshPairedDeviceApps()
+	if err != nil {
+		appLogf("apps manager: device app refresh failed: %v", err)
+		writeCastError(w, http.StatusBadGateway, "app_refresh_failed", err.Error())
+		return
+	}
+	appManagerJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"count":   count,
+		"message": fmt.Sprintf("Loaded %d apps from the paired device", count),
+	})
+}
+
+// POST /apps-manager/exit
+func deviceAppExitHandler(w http.ResponseWriter, r *http.Request) {
+	if !appManagerGuard(w, r, http.MethodPost) {
+		return
+	}
+	if err := shutdownCrossBoardHTTPServer(); err != nil {
+		writeCastError(w, http.StatusInternalServerError, "shutdown_failed", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
 // GET /apps-manager
 func deviceAppManagerPage(w http.ResponseWriter, r *http.Request) {
 	if !appManagerGuard(w, r, http.MethodGet) {
@@ -225,27 +255,18 @@ func openDeviceAppManagerWindow() error {
 			}
 			path = found
 		}
-		cmd := exec.Command(path, "--app="+pageURL, "--window-size=920,760")
+		args := []string{"--app=" + pageURL, "--window-size=920,760"}
+		if runtime.GOOS == "linux" {
+			args = append(args, "--class=CrossBoard", "--name=CrossBoard")
+		}
+		cmd := exec.Command(path, args...)
 		if err := cmd.Start(); err == nil {
 			go func() { _ = cmd.Wait() }()
 			return nil
 		}
 	}
 
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", pageURL)
-	case "darwin":
-		cmd = exec.Command("open", pageURL)
-	default:
-		cmd = exec.Command("xdg-open", pageURL)
-	}
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("could not open device app manager window: %w", err)
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	return fmt.Errorf("no supported Chromium-based browser was found; install Chrome, Edge, Chromium, or Brave to open the CrossBoard app window")
 }
 
 func browserCandidates() []string {
@@ -259,14 +280,26 @@ func browserCandidates() []string {
 			out = append(out,
 				filepath.Join(base, `Microsoft\Edge\Application\msedge.exe`),
 				filepath.Join(base, `Google\Chrome\Application\chrome.exe`),
+				filepath.Join(base, `BraveSoftware\Brave-Browser\Application\brave.exe`),
 			)
 		}
 		return out
 	case "darwin":
-		return []string{
+		paths := []string{
 			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+			"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+			"/Applications/Chromium.app/Contents/MacOS/Chromium",
 		}
+		if home, err := os.UserHomeDir(); err == nil {
+			paths = append(paths,
+				filepath.Join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+				filepath.Join(home, "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+				filepath.Join(home, "Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
+				filepath.Join(home, "Applications/Chromium.app/Contents/MacOS/Chromium"),
+			)
+		}
+		return paths
 	default:
 		return []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"}
 	}
@@ -276,8 +309,10 @@ const deviceAppManagerHTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>CrossBoard - Cast phone</title>
+<title>CrossBoard</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="application-name" content="CrossBoard">
+<link rel="icon" href="/crossboard_icon.png?v=2" type="image/png" sizes="256x256">
 <style>
 :root{color-scheme:light dark;--bg1:#e6ecf6;--bg2:#c9d3e4;--panel:rgba(255,255,255,.82);--solid:#ffffff;--text:#1c2130;--muted:#677088;--line:rgba(28,33,48,.12);--accent:#2f6bff;--danger:#e5484d;--hover:rgba(47,107,255,.10);--field:rgba(255,255,255,.95);--chip:rgba(28,33,48,.07);--edge:#1c2130;--shadow:0 12px 40px rgba(28,33,48,.2)}
 @media (prefers-color-scheme:dark){:root{--bg1:#1a1e2a;--bg2:#10131b;--panel:rgba(34,39,52,.86);--solid:#222736;--text:#eceff6;--muted:#9aa2b8;--line:rgba(255,255,255,.10);--accent:#5f8cff;--hover:rgba(95,140,255,.16);--field:rgba(20,23,31,.92);--chip:rgba(255,255,255,.08);--edge:#05070b;--shadow:0 12px 40px rgba(0,0,0,.55)}}
@@ -349,6 +384,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
     <div class="actions">
       <button class="btn primary" id="castBtn" disabled>Cast screen</button>
       <button class="btn danger" id="stopBtn" disabled>Stop all</button>
+      <button class="btn" id="exitBtn" type="button">Exit CrossBoard</button>
     </div>
     <div class="chips">
       <button type="button" class="chip" id="heroScreenOff" role="switch" aria-checked="false">
@@ -367,7 +403,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 <section class="apps">
   <div class="apps-head">
-    <h2>Cast phone apps <span id="count"></span></h2>
+      <div><h2>Cast phone apps <span id="count"></span></h2><button class="more" id="refreshApps" type="button">Refresh from phone</button></div>
     <input id="search" type="search" placeholder="Search apps">
   </div>
   <div class="grid" id="grid"></div>
@@ -601,6 +637,21 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
   }
 
   $("castBtn").onclick = () => launch("", "phone screen");
+  $("refreshApps").onclick = async () => {
+    const button = $("refreshApps");
+    button.disabled = true;
+    button.textContent = "Refreshing…";
+    try {
+      const result = await post("/apps-manager/refresh-apps");
+      await refreshApps();
+      toast(result.message || "App list refreshed");
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Refresh from phone";
+    }
+  };
   $("stopBtn").onclick = async () => {
     try {
       await post("/apps-manager/stop");
@@ -609,6 +660,15 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       toast(e.message, true);
     }
     setTimeout(refreshStatus, 800);
+  };
+  $("exitBtn").onclick = async () => {
+    if (!window.confirm("Exit CrossBoard and stop its server?")) return;
+    try {
+      await post("/apps-manager/exit");
+      document.body.textContent = "CrossBoard has stopped. You can close this window.";
+    } catch (e) {
+      toast(e.message, true);
+    }
   };
   more.onclick = () => { expanded = !expanded; render(); };
   search.addEventListener("input", render);

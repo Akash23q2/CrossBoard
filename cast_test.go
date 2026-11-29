@@ -2,16 +2,19 @@ package main
 
 import (
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestCastScreenOff(t *testing.T) {
 	tests := []struct {
-		name string
-		url  string
-		body string
+		name          string
+		url           string
+		body          string
 		wantScreenOff bool
 		wantIsPotrait bool
 	}{
@@ -48,13 +51,14 @@ func TestScrcpyArgs(t *testing.T) {
 		{
 			name:      "screen with screen off",
 			screenOff: true,
-			want:      []string{"--tcpip=192.168.1.20:2004", "-S"},
+			want:      []string{"--tcpip=192.168.1.20:2004", "--window-title=CrossBoard", "-S"},
 		},
 		{
 			name:        "app without screen off",
 			packageName: "com.example.app",
 			want: []string{
 				"--tcpip=192.168.1.20:2004",
+				"--window-title=CrossBoard",
 				"--new-display=1920x1080/240",
 				"--start-app=com.example.app",
 			},
@@ -65,6 +69,7 @@ func TestScrcpyArgs(t *testing.T) {
 			isPotrait:   true,
 			want: []string{
 				"--tcpip=192.168.1.20:2004",
+				"--window-title=CrossBoard",
 				"--new-display",
 				"--start-app=com.example.app",
 			},
@@ -76,6 +81,7 @@ func TestScrcpyArgs(t *testing.T) {
 			noAudio:     true,
 			want: []string{
 				"--tcpip=192.168.1.20:2004",
+				"--window-title=CrossBoard",
 				"--new-display=1920x1080/240",
 				"--start-app=com.example.app",
 				"-S",
@@ -91,5 +97,99 @@ func TestScrcpyArgs(t *testing.T) {
 				t.Errorf("scrcpyArgs() = %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestInstallCrossBoardAPKUsesDeviceAndExecutableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb executable uses a POSIX shell script")
+	}
+	dir := t.TempDir()
+	apkPath := filepath.Join(dir, "crossboard.apk")
+	if err := os.WriteFile(apkPath, []byte("apk"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	argsPath := filepath.Join(dir, "adb-args")
+	fakeADB := filepath.Join(dir, "adb")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CROSSBOARD_ADB_TEST_ARGS\"\n"
+	if err := os.WriteFile(fakeADB, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("CROSSBOARD_ADB_TEST_ARGS", argsPath)
+	previousHome := appHome
+	appHome = dir
+	t.Cleanup(func() { appHome = previousHome })
+
+	if err := installCrossBoardAPK("192.168.1.20:2004"); err != nil {
+		t.Fatal(err)
+	}
+	args, err := os.ReadFile(argsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "-s\n192.168.1.20:2004\ninstall\n" + apkPath + "\n"
+	if string(args) != want {
+		t.Fatalf("adb install args = %q, want %q", args, want)
+	}
+}
+
+func TestADBUSBDeviceSerial(t *testing.T) {
+	tests := []struct {
+		name    string
+		output  string
+		want    string
+		wantErr string
+	}{
+		{
+			name:   "one authorized USB phone",
+			output: "List of devices attached\nphone-serial device product:phone\n",
+			want:   "phone-serial",
+		},
+		{
+			name:    "no authorized USB phone",
+			output:  "List of devices attached\nphone-serial unauthorized usb:1-1\n",
+			wantErr: "no authorized USB ADB device",
+		},
+		{
+			name:    "network devices are not USB phones",
+			output:  "List of devices attached\n192.0.2.10:2004 device\n",
+			wantErr: "no authorized USB ADB device",
+		},
+		{
+			name:    "multiple USB phones",
+			output:  "List of devices attached\nphone-one device\nphone-two device\n",
+			wantErr: "multiple USB ADB devices",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := adbUSBDeviceSerial(test.output)
+			if test.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+					t.Fatalf("adbUSBDeviceSerial() error = %v, want text %q", err, test.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("adbUSBDeviceSerial() error = %v", err)
+			}
+			if got != test.want {
+				t.Errorf("adbUSBDeviceSerial() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestADBInterfaceIPv4(t *testing.T) {
+	got, err := adbInterfaceIPv4("3: wlan0 inet 192.0.2.10/24 brd 192.0.2.255 scope global wlan0")
+	if err != nil {
+		t.Fatalf("adbInterfaceIPv4() error = %v", err)
+	}
+	if got != "192.0.2.10" {
+		t.Errorf("adbInterfaceIPv4() = %q, want %q", got, "192.0.2.10")
+	}
+	if _, err := adbInterfaceIPv4("3: wlan0 inet 127.0.0.1/8 scope host wlan0"); err == nil {
+		t.Fatal("adbInterfaceIPv4() accepted a loopback address")
 	}
 }

@@ -1,21 +1,30 @@
 # Device Apps API
 
-CrossBoard accepts an installed-app list from the currently paired app device, caches it against that device's observed IP, and returns the cached list on demand. The cache is persisted with the paired-device state and remains available across server restarts. Pairing a different IP clears the old list; pairing the same IP retains it until the app uploads a replacement.
+The paired Android app can upload its installed-app list to CrossBoard for desktop app control. Pair with `POST /pair` first; every endpoint in this document requires a valid Bearer JWT and both app marker headers.
 
-The app should upload its list after successfully pairing with `POST /device/pair`.
+## Authentication
+
+Send these headers on every request:
+
+```http
+Authorization: Bearer <jwt>
+is_app: true
+X-Is-App: true
+```
+
+The server validates the JWT signature and confirms its `ver` claim matches the current pairing version. Pairing again revokes previous tokens. A missing, invalid, or revoked token returns `401 Unauthorized`.
 
 ## Upload or replace the app list
 
-`POST /device-apps` accepts a JSON array. The request source IP must match the active paired IP, and the app marker header is required.
-
-### Request
+`POST /device-apps` accepts a JSON array. `name` and `package` are required non-empty strings; `icon` is optional (commonly a base64-encoded image). Unknown object fields and trailing JSON values are rejected. The body limit is 16 MiB.
 
 ```http
 POST /device-apps HTTP/1.1
 Host: crossboard-pc:5050
-Content-Type: application/json; charset=utf-8
+Authorization: Bearer <jwt>
 is_app: true
-X-Device-UUID: optional-client-defined-identifier
+X-Is-App: true
+Content-Type: application/json; charset=utf-8
 
 [
   {
@@ -31,21 +40,9 @@ X-Device-UUID: optional-client-defined-identifier
 ]
 ```
 
-`X-Device-UUID` is optional and is not used for authentication or identity verification. Pairing code plus the request's observed source IP identifies the active device. `name` and `package` are required non-empty strings; `icon` is an optional string (commonly a base64-encoded image). Unknown object fields and trailing JSON values are rejected. The body limit is 16 MiB.
+The same handler is available at `POST /cast/apps-info`. An empty POST body is treated as a request to read the cached list.
 
-Example:
-
-```sh
-curl -X POST \
-  -H 'is_app: true' \
-  -H 'Content-Type: application/json; charset=utf-8' \
-  --data '[{"name":"Chrome","package":"com.android.chrome","icon":"..."}]' \
-  http://crossboard-pc:5050/device-apps
-```
-
-### Success response
-
-The response is `200 OK` with JSON metadata. `bytes_received` is the size of the received JSON request body in bytes.
+Success is `200 OK` with JSON metadata; `bytes_received` is the request body size in bytes:
 
 ```json
 {
@@ -56,41 +53,31 @@ The response is `200 OK` with JSON metadata. `bytes_received` is the size of the
 }
 ```
 
-The uploaded list replaces the previously cached list for this paired IP.
-
 ## Read the cached app list
 
-`GET /device-apps` returns the cached JSON array. An empty `POST /device-apps` request is also supported as a query for clients that use POST for all device-app operations. Both require `is_app: true` and the paired source IP.
+`GET /device-apps` returns the cached JSON array. If no list has been uploaded, the response is `[]`.
 
 ```http
 GET /device-apps HTTP/1.1
 Host: crossboard-pc:5050
+Authorization: Bearer <jwt>
 is_app: true
+X-Is-App: true
 ```
 
-Response (`200 OK`, `Content-Type: application/json; charset=utf-8`):
+## Refresh the cast window from the phone
 
-```json
-[
-  {
-    "name": "Chrome",
-    "package": "com.android.chrome",
-    "icon": "UklGRkQBAABXRUJQVlA4IDgBAAAv..."
-  }
-]
-```
+Use **Refresh from phone** in the local cast window to ask the currently paired Android device for its latest installed-app list. CrossBoard sends an authenticated `GET /device-apps` to the phone's saved private IP and listening port, with the current pairing JWT and both app marker headers. The Android service must rescan installed apps when this request arrives and return the resulting JSON array using the same `name`, `package`, and optional `icon` schema shown above. CrossBoard validates and persists that response before updating the cast window.
 
-If there is no cached list yet, the response body is `[]`.
+The cast window refresh action is local-only. Its internal `POST /apps-manager/refresh-apps` route returns `502 Bad Gateway` with an error message if there is no paired device, the device is unreachable, the request is unauthorized, or the response is invalid. The request has the configured device-request timeout and a 16 MiB response limit.
 
 ## Errors
 
 | Status | Meaning |
 | --- | --- |
-| `400 Bad Request` | `is_app: true` is missing, the peer IP cannot be determined, or the JSON list is invalid. |
-| `403 Forbidden` | The request source IP is not the currently paired device IP. |
+| `400 Bad Request` | The JSON list is invalid or contains missing required fields. |
+| `401 Unauthorized` | The Bearer token is missing, invalid, or revoked. |
 | `405 Method Not Allowed` | Method is not `GET` or `POST`. The `Allow` header is `GET, POST`. |
 | `413 Content Too Large` | Upload body exceeds 16 MiB. |
 | `415 Unsupported Media Type` | Non-empty POST body does not use `application/json`. |
 | `500 Internal Server Error` | CrossBoard could not persist the updated app list. |
-
-The route accepts `/device-apps` and `/device-apps/`. CrossBoard does not trust a forwarded IP header; it uses the network peer address. Devices behind the same NAT or proxy may therefore be indistinguishable if they share the same observed IP.

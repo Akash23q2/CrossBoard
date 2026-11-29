@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -106,7 +107,10 @@ func parseCastBool(values []string) (bool, error) {
 }
 
 func scrcpyArgs(ip, packageName string, screenOff, isPotrait, noAudio bool) []string {
-	args := []string{"--tcpip=" + net.JoinHostPort(ip, scrcpyTCPPort)}
+	args := []string{
+		"--tcpip=" + net.JoinHostPort(ip, scrcpyTCPPort),
+		"--window-title=CrossBoard",
+	}
 	if packageName != "" {
 		if isPotrait {
 			args = append(args, "--new-display")
@@ -139,6 +143,102 @@ func ensureADBConnected(ip string) error {
 		return fmt.Errorf("ADB device %s is not ready: %s", device, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+func setupADBForScrcpy() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(currentAppConfig().ADBConnectTimeout)*time.Second)
+	defer cancel()
+
+	devicesOutput, err := exec.CommandContext(ctx, "adb", "devices").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("could not list ADB devices: %s", commandOutput(err, devicesOutput))
+	}
+	serial, err := adbUSBDeviceSerial(string(devicesOutput))
+	if err != nil {
+		return "", err
+	}
+
+	ipOutput, err := exec.CommandContext(ctx, "adb", "-s", serial, "shell", "ip", "-o", "-4", "addr", "show", "wlan0").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("could not find the phone's Wi-Fi IP; connect it to Wi-Fi and try again: %s", commandOutput(err, ipOutput))
+	}
+	ip, err := adbInterfaceIPv4(string(ipOutput))
+	if err != nil {
+		return "", err
+	}
+
+	tcpipOutput, err := exec.CommandContext(ctx, "adb", "-s", serial, "tcpip", scrcpyTCPPort).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("could not enable ADB TCP on port %s: %s", scrcpyTCPPort, commandOutput(err, tcpipOutput))
+	}
+	device := net.JoinHostPort(ip, scrcpyTCPPort)
+	connectOutput, err := exec.CommandContext(ctx, "adb", "connect", device).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("could not connect to %s: %s", device, commandOutput(err, connectOutput))
+	}
+	if err := ensureADBConnected(ip); err != nil {
+		return "", err
+	}
+	return device, nil
+}
+
+func installCrossBoardAPK(device string) error {
+	apkPath := filepath.Join(appHome, "crossboard.apk")
+	info, err := os.Stat(apkPath)
+	if err != nil {
+		return fmt.Errorf("could not find crossboard.apk next to the CrossBoard executable: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("crossboard.apk is not a regular file")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "adb", "-s", device, "install", apkPath).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("could not install CrossBoard APK: %s", commandOutput(err, output))
+	}
+	return nil
+}
+
+func adbUSBDeviceSerial(output string) (string, error) {
+	var serials []string
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[1] != "device" || strings.Contains(fields[0], ":") {
+			continue
+		}
+		serials = append(serials, fields[0])
+	}
+	switch len(serials) {
+	case 0:
+		return "", fmt.Errorf("no authorized USB ADB device found; connect the phone by USB and allow its debugging prompt")
+	case 1:
+		return serials[0], nil
+	default:
+		return "", fmt.Errorf("multiple USB ADB devices found; disconnect all but the phone you want to configure")
+	}
+}
+
+func adbInterfaceIPv4(output string) (string, error) {
+	fields := strings.Fields(output)
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] != "inet" {
+			continue
+		}
+		ip, _, _ := strings.Cut(fields[i+1], "/")
+		parsed := net.ParseIP(ip)
+		if parsed != nil && parsed.To4() != nil && !parsed.IsLoopback() {
+			return parsed.To4().String(), nil
+		}
+	}
+	return "", fmt.Errorf("no usable IPv4 address found on the phone's wlan0 interface; connect it to Wi-Fi and try again")
+}
+
+func commandOutput(err error, output []byte) string {
+	if message := strings.TrimSpace(string(output)); message != "" {
+		return message
+	}
+	return err.Error()
 }
 
 type scrcpyLaunchOptions struct {
