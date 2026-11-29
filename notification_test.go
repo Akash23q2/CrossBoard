@@ -20,16 +20,19 @@ func TestPushNotificationHandlerDisplaysDesktopPopup(t *testing.T) {
 
 	var gotTitle, gotMessage string
 	var gotIcon any
+	shown := 0
 	desktopNotify = func(title, message string, icon any) error {
+		shown++
 		gotTitle, gotMessage, gotIcon = title, message, icon
 		return nil
 	}
 
-	request := httptest.NewRequest(http.MethodPost, "/pushnotification", strings.NewReader(`{
+	body := `{
 		"app_name":"WhatsApp",
 		"title":"Alex",
 		"text":"Hey, are you free?"
-	}`))
+	}`
+	request := httptest.NewRequest(http.MethodPost, "/pushnotification", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json; charset=utf-8")
 	response := httptest.NewRecorder()
 	pushNotificationHandler(response, request)
@@ -47,6 +50,17 @@ func TestPushNotificationHandlerDisplaysDesktopPopup(t *testing.T) {
 	}
 	if result["status"] != "ok" || result["message"] != "Notification received" {
 		t.Fatalf("response = %v", result)
+	}
+
+	duplicateRequest := httptest.NewRequest(http.MethodPost, "/pushnotification", strings.NewReader(body))
+	duplicateRequest.Header.Set("Content-Type", "application/json; charset=utf-8")
+	duplicateResponse := httptest.NewRecorder()
+	pushNotificationHandler(duplicateResponse, duplicateRequest)
+	if duplicateResponse.Code != http.StatusOK {
+		t.Fatalf("duplicate status = %d, want %d; body = %s", duplicateResponse.Code, http.StatusOK, duplicateResponse.Body.String())
+	}
+	if shown != 1 {
+		t.Fatalf("desktop notification shown %d times, want once", shown)
 	}
 }
 
