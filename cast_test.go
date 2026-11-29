@@ -51,14 +51,14 @@ func TestScrcpyArgs(t *testing.T) {
 		{
 			name:      "screen with screen off",
 			screenOff: true,
-			want:      []string{"--tcpip=192.168.1.20:2004", "--window-title=CrossBoard", "-S"},
+			want:      []string{"--tcpip=192.168.1.20:2004", "--window-title=Pixel 9", "-S"},
 		},
 		{
 			name:        "app without screen off",
 			packageName: "com.example.app",
 			want: []string{
 				"--tcpip=192.168.1.20:2004",
-				"--window-title=CrossBoard",
+				"--window-title=Example App",
 				"--new-display=1920x1080/240",
 				"--start-app=com.example.app",
 			},
@@ -69,7 +69,7 @@ func TestScrcpyArgs(t *testing.T) {
 			isPotrait:   true,
 			want: []string{
 				"--tcpip=192.168.1.20:2004",
-				"--window-title=CrossBoard",
+				"--window-title=Example App",
 				"--new-display",
 				"--start-app=com.example.app",
 			},
@@ -81,7 +81,7 @@ func TestScrcpyArgs(t *testing.T) {
 			noAudio:     true,
 			want: []string{
 				"--tcpip=192.168.1.20:2004",
-				"--window-title=CrossBoard",
+				"--window-title=Example App",
 				"--new-display=1920x1080/240",
 				"--start-app=com.example.app",
 				"-S",
@@ -92,6 +92,23 @@ func TestScrcpyArgs(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			pairedDevice.Lock()
+			previousApps := pairedDevice.apps
+			pairedDevice.apps = []deviceApp{{Name: "Example App", Package: "com.example.app"}}
+			pairedDevice.Unlock()
+			pairingAuth.Lock()
+			previousDeviceName := pairingAuth.deviceName
+			pairingAuth.deviceName = "Pixel 9"
+			pairingAuth.Unlock()
+			t.Cleanup(func() {
+				pairedDevice.Lock()
+				pairedDevice.apps = previousApps
+				pairedDevice.Unlock()
+				pairingAuth.Lock()
+				pairingAuth.deviceName = previousDeviceName
+				pairingAuth.Unlock()
+			})
+
 			got := scrcpyArgs("192.168.1.20", test.packageName, test.screenOff, test.isPotrait, test.noAudio)
 			if !reflect.DeepEqual(got, test.want) {
 				t.Errorf("scrcpyArgs() = %v, want %v", got, test.want)
