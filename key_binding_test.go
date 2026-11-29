@@ -139,11 +139,18 @@ func TestDeviceEndpointUsesConfiguredPort(t *testing.T) {
 		configState.config = previous
 		configState.Unlock()
 	})
-	got, err := deviceEndpoint("192.0.2.30", "getclipboard")
+	got, err := deviceEndpoint(deviceIdentity{IP: "192.0.2.30"}, "getclipboard")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := "http://192.0.2.30:8080/getclipboard"; got != want {
 		t.Fatalf("deviceEndpoint() = %q, want %q", got, want)
+	}
+	got, err = deviceEndpoint(deviceIdentity{IP: "192.0.2.30", Port: 8088}, "getclipboard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "http://192.0.2.30:8088/getclipboard"; got != want {
+		t.Fatalf("deviceEndpoint() with discovered port = %q, want %q", got, want)
 	}
 }

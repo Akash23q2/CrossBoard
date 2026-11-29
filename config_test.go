@@ -32,6 +32,7 @@ func TestUpdateAppConfigPersistsAndReportsRestart(t *testing.T) {
 	config.TunnelStartupTimeout = 45
 	config.ADBConnectTimeout = 9
 	config.FileBrowserDir = t.TempDir()
+	config.ShowHiddenFiles = true
 	content, err := json.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func TestUpdateAppConfigRejectsInvalidSettingsWithoutChangingCurrentConfig(t *te
 		configState.Unlock()
 	})
 
-	invalid := `{"server_port":0,"device_port":80,"device_request_timeout_seconds":5,"tunnel_startup_timeout_seconds":20,"adb_connect_timeout_seconds":5}`
+	invalid := `{"server_port":0,"device_port":80,"device_request_timeout_seconds":5,"tunnel_startup_timeout_seconds":20,"adb_connect_timeout_seconds":5,"file_browser_dir":""}`
 	if _, err := updateAppConfig(strings.NewReader(invalid)); err == nil {
 		t.Fatal("invalid port was accepted")
 	}
@@ -87,7 +88,15 @@ func TestUpdateAppConfigRejectsInvalidSettingsWithoutChangingCurrentConfig(t *te
 	}
 }
 
-func TestValidateAppConfigRejectsOutOfRangeTimeouts(t *testing.T) {
+func TestValidateAppConfigRejectsOutOfRangeADBTimeout(t *testing.T) {
+	config := defaultAppConfig()
+	config.ADBConnectTimeout = maxADBTimeoutSeconds + 1
+	if err := validateAppConfig(config); err == nil {
+		t.Fatal("out-of-range ADB timeout was accepted")
+	}
+}
+
+func TestValidateAppConfigRejectsOutOfRangeDeviceTimeout(t *testing.T) {
 	config := defaultAppConfig()
 	config.DeviceRequestTimeout = maxRequestTimeoutSeconds + 1
 	if err := validateAppConfig(config); err == nil {
@@ -150,7 +159,7 @@ func TestSettingsPageOffersManualFolderPathExamples(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("settings status = %d, want %d", response.Code, http.StatusOK)
 	}
-	for _, want := range []string{"file_browser_dir", "default", "/home/alex/Share", "/Users/alex/Share", `C:\Users\Alex\Share`} {
+	for _, want := range []string{"file_browser_dir", "show_hidden_files", "Show hidden files in the file browser", "default", "/home/alex/Share", "/Users/alex/Share", `C:\Users\Alex\Share`} {
 		if !strings.Contains(response.Body.String(), want) {
 			t.Errorf("settings page is missing %q", want)
 		}

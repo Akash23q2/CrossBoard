@@ -2,12 +2,10 @@ package main
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"mime"
 	"net"
 	"net/http"
@@ -18,15 +16,10 @@ import (
 )
 
 const (
-	pairingCodeHeader        = "X-CrossBoard-Pairing-Code"
 	maxDeviceAppState        = 128 << 20
 	maxDeviceAppsRequest     = 16 << 20
 	deviceAppsSuccessMessage = "Device apps received successfully"
 )
-
-type deviceIdentity struct {
-	IP string `json:"device_ip"`
-}
 
 type deviceApp struct {
 	Name    string `json:"name"`
@@ -47,98 +40,6 @@ type deviceAppState struct {
 	Apps        []deviceApp `json:"apps,omitempty"`
 }
 
-func createPairingCode() (string, error) {
-	number, err := rand.Int(rand.Reader, big.NewInt(90000000))
-	if err != nil {
-		return "", fmt.Errorf("generate pairing code: %w", err)
-	}
-	code := fmt.Sprintf("%08d", number.Int64()+10000000)
-	pairedDevice.Lock()
-	state := deviceAppState{
-		PairingCode: code,
-		PairedIP:    pairedDevice.ip,
-		Apps:        pairedDevice.apps,
-	}
-	if err := saveDeviceAppState(state); err != nil {
-		pairedDevice.Unlock()
-		return "", err
-	}
-	pairedDevice.code = code
-	pairedDevice.Unlock()
-	appLogf("new app pairing code generated")
-	return code, nil
-}
-
-func pairDevice(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	code := strings.TrimSpace(r.Header.Get(pairingCodeHeader))
-	if code == "" {
-		http.Error(w, "pairing code header is required", http.StatusUnauthorized)
-		return
-	}
-	ip, err := requestIP(r)
-	if err != nil {
-		http.Error(w, "could not determine device IP", http.StatusBadRequest)
-		return
-	}
-
-	pairedDevice.Lock()
-	if pairedDevice.code == "" || pairedDevice.code != code {
-		pairedDevice.Unlock()
-		http.Error(w, "pairing code is invalid or already used", http.StatusUnauthorized)
-		return
-	}
-	state := deviceAppState{PairedIP: ip}
-	if pairedDevice.ip == ip {
-		state.Apps = pairedDevice.apps
-	}
-	if err := saveDeviceAppState(state); err != nil {
-		pairedDevice.Unlock()
-		http.Error(w, "could not save paired device", http.StatusInternalServerError)
-		appLogf("could not persist paired app device: %v", err)
-		return
-	}
-	pairedDevice.ip = ip
-	pairedDevice.code = ""
-	pairedDevice.apps = state.Apps
-	pairedDevice.Unlock()
-	appLogf("app device paired: %s", ip)
-
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(deviceIdentity{IP: ip})
-}
-
-func activeDevice() (deviceIdentity, bool) {
-	pairedDevice.RLock()
-	defer pairedDevice.RUnlock()
-	if pairedDevice.ip == "" {
-		return deviceIdentity{}, false
-	}
-	return deviceIdentity{IP: pairedDevice.ip}, true
-}
-
-func pairingStatus() (code, ip string) {
-	pairedDevice.RLock()
-	defer pairedDevice.RUnlock()
-	return pairedDevice.code, pairedDevice.ip
-}
-
-func requestIP(r *http.Request) (string, error) {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return "", fmt.Errorf("invalid peer address %q", host)
-	}
-	return ip.String(), nil
-}
-
 func deviceAppStatePath() (string, error) {
 	configState.RLock()
 	configPath := configState.path
@@ -157,8 +58,6 @@ func loadDeviceAppState() error {
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		pairedDevice.Lock()
-		pairedDevice.code = ""
-		pairedDevice.ip = ""
 		pairedDevice.apps = nil
 		pairedDevice.Unlock()
 		return nil
@@ -184,9 +83,6 @@ func loadDeviceAppState() error {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return fmt.Errorf("decode device app state %s: unexpected trailing data", path)
 	}
-	if state.PairingCode != "" && !validPairingCode(state.PairingCode) {
-		return fmt.Errorf("device app state %s contains an invalid pairing code", path)
-	}
 	if state.PairedIP != "" && net.ParseIP(state.PairedIP) == nil {
 		return fmt.Errorf("device app state %s contains an invalid paired device IP", path)
 	}
@@ -199,10 +95,16 @@ func loadDeviceAppState() error {
 		}
 	}
 
+	pairingAuth.RLock()
+	activeIP := pairingAuth.deviceIP
+	pairingAuth.RUnlock()
 	pairedDevice.Lock()
-	pairedDevice.code = state.PairingCode
-	pairedDevice.ip = state.PairedIP
-	pairedDevice.apps = state.Apps
+	pairedDevice.ip = activeIP
+	if state.PairedIP == activeIP {
+		pairedDevice.apps = state.Apps
+	} else {
+		pairedDevice.apps = nil
+	}
 	pairedDevice.Unlock()
 	return nil
 }
@@ -247,20 +149,8 @@ func saveDeviceAppState(state deviceAppState) error {
 	return nil
 }
 
-func validPairingCode(code string) bool {
-	if len(code) != 8 {
-		return false
-	}
-	for _, digit := range code {
-		if digit < '0' || digit > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func deviceAppsHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/device-apps" && r.URL.Path != "/device-apps/" {
+	if r.URL.Path != "/device-apps" && r.URL.Path != "/device-apps/" && r.URL.Path != "/cast/apps-info" {
 		http.NotFound(w, r)
 		return
 	}
@@ -269,19 +159,8 @@ func deviceAppsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("is_app")), "true") &&
-		!strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Is-App")), "true") {
-		http.Error(w, "is_app:true is required", http.StatusBadRequest)
-		return
-	}
-	ip, err := requestIP(r)
-	if err != nil {
-		http.Error(w, "could not determine device IP", http.StatusBadRequest)
-		return
-	}
-
 	if r.Method == http.MethodGet {
-		serveCachedDeviceApps(w, ip)
+		serveCachedDeviceApps(w)
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDeviceAppsRequest))
@@ -295,7 +174,7 @@ func deviceAppsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
-		serveCachedDeviceApps(w, ip)
+		serveCachedDeviceApps(w)
 		return
 	}
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
@@ -309,20 +188,14 @@ func deviceAppsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pairingAuth.RLock()
+	pairedIP := pairingAuth.deviceIP
+	pairingAuth.RUnlock()
 	pairedDevice.Lock()
-	if pairedDevice.ip == "" || pairedDevice.ip != ip {
-		pairedDevice.Unlock()
-		http.Error(w, "request IP is not the paired app device", http.StatusForbidden)
-		return
-	}
-	state := deviceAppState{
-		PairingCode: pairedDevice.code,
-		PairedIP:    pairedDevice.ip,
-		Apps:        apps,
-	}
+	state := deviceAppState{PairedIP: pairedIP, Apps: apps}
 	if err := saveDeviceAppState(state); err != nil {
 		pairedDevice.Unlock()
-		appLogf("could not persist app list from %s: %v", ip, err)
+		appLogf("could not persist app list: %v", err)
 		http.Error(w, "could not save device apps", http.StatusInternalServerError)
 		return
 	}
@@ -339,8 +212,83 @@ func deviceAppsHandler(w http.ResponseWriter, r *http.Request) {
 		Status:        "ok",
 		Message:       deviceAppsSuccessMessage,
 		BytesReceived: len(body),
-		Endpoint:      "/device-apps",
+		Endpoint:      r.URL.Path,
 	})
+}
+
+func refreshPairedDeviceApps() (int, error) {
+	client := deviceRequestClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return refreshPairedDeviceAppsWithClient(client)
+}
+
+func refreshPairedDeviceAppsWithClient(client *http.Client) (int, error) {
+	device, paired := activeDevice()
+	if !paired {
+		return 0, fmt.Errorf("no app device is paired")
+	}
+	if !isRFC1918IPv4(device.IP) {
+		return 0, fmt.Errorf("paired device is not reachable on a private IPv4 address")
+	}
+	endpoint, err := deviceEndpoint(device, "device-apps")
+	if err != nil {
+		return 0, err
+	}
+	token, claims, err := currentPairToken()
+	if err != nil {
+		return 0, err
+	}
+	apps, err := fetchDeviceApps(client, endpoint, token)
+	if err != nil {
+		return 0, err
+	}
+
+	pairingAuth.RLock()
+	defer pairingAuth.RUnlock()
+	if !pairingAuth.loaded || pairingAuth.pairID != claims.PairID ||
+		pairingAuth.currentVersion != claims.Ver || pairingAuth.deviceIP != device.IP ||
+		pairingAuth.devicePort != device.Port {
+		return 0, fmt.Errorf("device pairing changed during app refresh; try again")
+	}
+	pairedDevice.Lock()
+	defer pairedDevice.Unlock()
+	if err := saveDeviceAppState(deviceAppState{PairedIP: device.IP, Apps: apps}); err != nil {
+		return 0, fmt.Errorf("save refreshed device app list: %w", err)
+	}
+	pairedDevice.apps = apps
+	return len(apps), nil
+}
+
+func fetchDeviceApps(client *http.Client, endpoint, token string) ([]deviceApp, error) {
+	request, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create device app refresh request: %w", err)
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("is_app", "true")
+	request.Header.Set("X-Is-App", "true")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("request updated apps from paired device: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("paired device rejected app refresh (HTTP %d)", response.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxDeviceAppsRequest+1))
+	if err != nil {
+		return nil, fmt.Errorf("read refreshed app list: %w", err)
+	}
+	if len(body) > maxDeviceAppsRequest {
+		return nil, fmt.Errorf("paired device app list exceeds 16 MiB")
+	}
+	apps, err := decodeDeviceApps(body)
+	if err != nil {
+		return nil, fmt.Errorf("paired device returned an invalid app list: %w", err)
+	}
+	return apps, nil
 }
 
 func decodeDeviceApps(body []byte) ([]deviceApp, error) {
@@ -380,13 +328,8 @@ func validateDeviceApp(app deviceApp, index int) error {
 	return nil
 }
 
-func serveCachedDeviceApps(w http.ResponseWriter, requestIP string) {
+func serveCachedDeviceApps(w http.ResponseWriter) {
 	pairedDevice.RLock()
-	if pairedDevice.ip == "" || pairedDevice.ip != requestIP {
-		pairedDevice.RUnlock()
-		http.Error(w, "request IP is not the paired app device", http.StatusForbidden)
-		return
-	}
 	apps := append([]deviceApp(nil), pairedDevice.apps...)
 	pairedDevice.RUnlock()
 	if apps == nil {

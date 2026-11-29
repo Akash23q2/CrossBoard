@@ -69,7 +69,7 @@ func sendPCClipboardToDevice(device deviceIdentity) error {
 		restoreClipboardIfUnchanged(marker, previousClipboard)
 		return fmt.Errorf("could not copy selected text from PC: %w", err)
 	}
-	endpoint, err := deviceEndpoint(device.IP, "postclipboard")
+	endpoint, err := deviceEndpoint(device, "postclipboard")
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func postClipboardToDevice(client *http.Client, endpoint, content string) error 
 }
 
 func receiveDeviceClipboard(device deviceIdentity) error {
-	endpoint, err := deviceEndpoint(device.IP, "getclipboard")
+	endpoint, err := deviceEndpoint(device, "getclipboard")
 	if err != nil {
 		return err
 	}
@@ -219,13 +219,19 @@ func getClipboardFromDevice(client *http.Client, endpoint string) ([]byte, error
 	return content, nil
 }
 
-func deviceEndpoint(ip, path string) (string, error) {
-	if net.ParseIP(ip) == nil {
-		return "", fmt.Errorf("invalid registered device IP %q", ip)
+func deviceEndpoint(device deviceIdentity, path string) (string, error) {
+	if net.ParseIP(device.IP) == nil {
+		return "", fmt.Errorf("invalid registered device IP %q", device.IP)
 	}
-	port := currentAppConfig().DevicePort
-	if path != "getclipboard" && path != "postclipboard" {
+	port := device.Port
+	if port == 0 {
+		port = currentAppConfig().DevicePort
+	}
+	if port < 1 || port > 65535 {
+		return "", fmt.Errorf("invalid registered device port %d", port)
+	}
+	if path != "getclipboard" && path != "postclipboard" && path != "device-apps" {
 		return "", fmt.Errorf("invalid device endpoint %q", path)
 	}
-	return "http://" + net.JoinHostPort(ip, strconv.Itoa(port)) + "/" + path, nil
+	return "http://" + net.JoinHostPort(device.IP, strconv.Itoa(port)) + "/" + path, nil
 }

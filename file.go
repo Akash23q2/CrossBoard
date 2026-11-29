@@ -112,9 +112,20 @@ func listFiles(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
 	w.Write([]byte(`<ul>`))
 	relPath, _ := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	if relPath != "." {
+		parent := filepath.ToSlash(filepath.Dir(relPath))
+		if parent == "" {
+			parent = "."
+		}
+		onclick := html.EscapeString("browseFiles(" + strconv.Quote(parent) + "); return false;")
+		w.Write([]byte(`<li><a href="#" class="file-link-dir" onclick="` + onclick + `">⬆ ..</a></li>`))
+	}
 
 	for _, entry := range entries {
 		name := entry.Name()
+		if !currentAppConfig().ShowHiddenFiles && strings.HasPrefix(name, ".") {
+			continue
+		}
 		var subPath string
 
 		// If at root, use name directly; otherwise join with relPath

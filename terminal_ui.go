@@ -17,15 +17,19 @@ var (
 )
 
 type dashboardModel struct {
-	logs          []appLogEntry
-	width         int
-	height        int
-	status        string
-	showShortcuts bool
-	showTunnelQR  bool
-	pairingCode   string
-	pairedIP      string
-	serverDone    <-chan error
+	logs                     []appLogEntry
+	width                    int
+	height                   int
+	status                   string
+	readOnly                 bool
+	showShortcuts            bool
+	cloudflaredMode          bool
+	showADBSetup             bool
+	pairingCode              string
+	pairedIP                 string
+	adbInstallDevice         string
+	awaitingADBInstallChoice bool
+	serverDone               <-chan error
 }
 
 type dashboardLogsMsg struct {
@@ -37,6 +41,9 @@ type dashboardActionMsg string
 type dashboardPairingStateMsg struct {
 	code string
 	ip   string
+}
+type dashboardADBSetupMsg struct {
+	device string
 }
 type dashboardServerErrorMsg error
 
@@ -50,11 +57,29 @@ func runTerminalDashboard(serverDone <-chan error) error {
 	return err
 }
 
+func runTerminalDashboardNotice(message string) error {
+	program := tea.NewProgram(dashboardModel{
+		status:   message,
+		readOnly: true,
+	}, tea.WithAltScreen())
+	_, err := program.Run()
+	return err
+}
+
 func (m dashboardModel) Init() tea.Cmd {
+	if m.readOnly {
+		return nil
+	}
 	return tea.Batch(refreshDashboardLogs(), waitForDashboardServer(m.serverDone))
 }
 
 func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	if m.readOnly {
+		if key, ok := message.(tea.KeyMsg); ok && (key.String() == "q" || key.String() == "ctrl+c") {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
 	switch message := message.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = message.Width, message.Height
@@ -66,7 +91,11 @@ func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case dashboardPairingStateMsg:
 		m.pairingCode = message.code
 		m.pairedIP = message.ip
-		m.status = "Pairing code generated; enter it in the app"
+		m.status = "Pairing mode active; enter the code in the app"
+	case dashboardADBSetupMsg:
+		m.adbInstallDevice = message.device
+		m.awaitingADBInstallChoice = true
+		m.status = "ADB connected at " + message.device + "; install CrossBoard APK? (y/n)"
 	case dashboardActionMsg:
 		m.status = string(message)
 	case dashboardServerErrorMsg:
@@ -78,19 +107,46 @@ func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "esc":
 			m.showShortcuts = false
-			m.showTunnelQR = false
+			m.showADBSetup = false
 			m.status = "CrossBoard is running"
-		case "k":
-			return m, doDashboardAction("scrcpy")
+		case "a":
+			m.showADBSetup = !m.showADBSetup
+			if m.showADBSetup {
+				m.status = "ADB setup: connect your phone by USB, enable USB debugging, then press c"
+			} else {
+				m.status = "CrossBoard is running"
+			}
+		case "c":
+			if m.showADBSetup {
+				m.status = "Setting up ADB over TCP :2004..."
+				return m, doDashboardAction("adb-setup")
+			}
+		case "y":
+			if m.awaitingADBInstallChoice {
+				m.awaitingADBInstallChoice = false
+				return m, doADBInstall(m.adbInstallDevice)
+			}
+		case "n":
+			if m.awaitingADBInstallChoice {
+				m.awaitingADBInstallChoice = false
+				m.status = "ADB setup complete; APK installation skipped"
+			}
 		case "p":
 			return m, doDashboardAction("pair")
+		case "k":
+			return m, doDashboardAction("scrcpy")
 		case "l":
 			return m, doDashboardAction("logs")
 		case "r":
 			m.status = "Dashboard refreshed"
 			return m, func() tea.Msg { return tea.ClearScreen() }
-		case "t":
-			m.showTunnelQR = !m.showTunnelQR
+		case "m", "t":
+			m.cloudflaredMode = !m.cloudflaredMode
+			if m.cloudflaredMode {
+				m.status = "Cloudflared mode: scan this QR for internet access"
+			} else {
+				m.status = "App mode: scan this QR on your local network"
+			}
 		case "s":
 			return m, doDashboardAction("settings")
 		case "?":
@@ -104,22 +160,34 @@ func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m dashboardModel) View() string {
-	if m.width == 0 {
-		return "Starting CrossBoard..."
+	width, height := m.width, m.height
+	if width == 0 {
+		width = 80
+	}
+	if height == 0 {
+		height = 24
 	}
 	var out strings.Builder
 	tunnel, _ := getServerURLs()
 	out.WriteString(dashboardTitleStyle.Render("╭─ CROSSBOARD ─────────────────────────────────────────────────╮"))
 	out.WriteString("\n")
 	out.WriteString("  " + dashboardMutedStyle.Render(m.status) + "\n")
+	if m.readOnly {
+		out.WriteString("\n  Close the existing CrossBoard window with Exit CrossBoard, then relaunch this CLI.\n")
+		out.WriteString("\n" + dashboardMutedStyle.Render("Press q to close"))
+		return out.String()
+	}
 	if tunnel != "" {
 		out.WriteString("  " + dashboardMutedStyle.Render("Cloudflare tunnel: "+tunnel) + "\n")
 	}
 	out.WriteString("\n")
 	qrText := currentLANQRText()
-	if m.showTunnelQR {
+	modeLabel := "APP MODE · LOCAL NETWORK"
+	if m.cloudflaredMode {
+		modeLabel = "CLOUDFLARED MODE · INTERNET"
 		qrText = currentTunnelQRText()
 	}
+	out.WriteString("  " + dashboardTitleStyle.Render(modeLabel) + "\n")
 	out.WriteString(dashboardPanelStyle.Render(qrText))
 	out.WriteString("\n")
 	if m.pairingCode != "" || m.pairedIP != "" {
@@ -132,24 +200,34 @@ func (m dashboardModel) View() string {
 				pairing.WriteByte('\n')
 			}
 			pairing.WriteString("Pairing code: " + m.pairingCode + "\n")
-			pairing.WriteString("In the app, press pair and enter the code to connect.")
+			pairing.WriteString("Enter this code in the app before pairing mode expires.")
 		}
 		out.WriteString(dashboardPanelStyle.Render(pairing.String()))
 		out.WriteString("\n")
 	}
-	out.WriteString(dashboardMutedStyle.Render("  ? see global shortcuts · t toggle LAN/tunnel QR") + "\n")
 	if m.showShortcuts {
 		out.WriteString("\n" + dashboardTitleStyle.Render("GLOBAL SHORTCUTS") + "\n")
 		out.WriteString(renderGlobalShortcuts())
 	}
+	if m.showADBSetup {
+		out.WriteString("\n" + dashboardTitleStyle.Render("ADB SETUP") + "\n")
+		out.WriteString("  Connect your phone by USB, enable USB debugging, and accept its authorization prompt.\n")
+		out.WriteString("  Press " + dashboardKeyStyle.Render("c") + " to enable ADB TCP port 2004 and connect to scrcpy.\n")
+		if m.awaitingADBInstallChoice {
+			out.WriteString("  Install CrossBoard on the phone? Press " + dashboardKeyStyle.Render("y") + " or " + dashboardKeyStyle.Render("n") + ".\n")
+		}
+	}
 	out.WriteString("\n" + dashboardTitleStyle.Render("RECENT LOGS") + "\n")
 
-	logLimit := m.height - 19
+	logLimit := height - 19
 	if m.pairingCode != "" || m.pairedIP != "" {
 		logLimit -= 4
 	}
 	if m.showShortcuts {
 		logLimit -= 8
+	}
+	if m.showADBSetup {
+		logLimit -= 4
 	}
 	if logLimit < 1 {
 		logLimit = 1
@@ -160,13 +238,13 @@ func (m dashboardModel) View() string {
 	}
 	for _, entry := range logs {
 		line := fmt.Sprintf("%s  %s", entry.Time.Format("15:04:05"), entry.Message)
-		out.WriteString(dashboardMutedStyle.Render(lipgloss.NewStyle().Width(max(m.width-4, 20)).Render(line)))
+		out.WriteString(dashboardMutedStyle.Render(lipgloss.NewStyle().Width(max(width-4, 20)).Render(line)))
 		out.WriteByte('\n')
 	}
 	if len(m.logs) == 0 {
 		out.WriteString(dashboardMutedStyle.Render("  Waiting for log entries…\n"))
 	}
-	out.WriteString("\n" + dashboardMutedStyle.Render("p pair app · k scrcpy · l logs · r refresh screen · s settings · ? global shortcuts · h help · q quit"))
+	out.WriteString("\n" + dashboardMutedStyle.Render("p pair app · a ADB setup · k scrcpy · l logs · r refresh screen · m app/cloudflared mode · s settings · ? global shortcuts · h help · q quit"))
 	return out.String()
 }
 
@@ -205,9 +283,15 @@ func doDashboardAction(action string) tea.Cmd {
 		var code string
 		switch action {
 		case "pair":
-			code, err = createPairingCode()
+			code, err = startPairingMode()
 		case "scrcpy":
 			err = castActiveAppDevice()
+		case "adb-setup":
+			var device string
+			device, err = setupADBForScrcpy()
+			if err == nil {
+				return dashboardADBSetupMsg{device: device}
+			}
 		case "logs":
 			openDesktopPage("/logs")
 		case "settings":
@@ -222,6 +306,16 @@ func doDashboardAction(action string) tea.Cmd {
 			return dashboardPairingStateMsg{code: code, ip: ip}
 		}
 		return dashboardActionMsg(action + " complete")
+	}
+}
+
+func doADBInstall(device string) tea.Cmd {
+	return func() tea.Msg {
+		if err := installCrossBoardAPK(device); err != nil {
+			appLogf("CrossBoard APK installation failed: %v", err)
+			return dashboardActionMsg("APK installation failed: " + err.Error())
+		}
+		return dashboardActionMsg("CrossBoard APK installed on " + device)
 	}
 }
 

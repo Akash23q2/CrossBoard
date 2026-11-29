@@ -36,6 +36,7 @@ type AppConfig struct {
 	TunnelStartupTimeout int    `json:"tunnel_startup_timeout_seconds"`
 	ADBConnectTimeout    int    `json:"adb_connect_timeout_seconds"`
 	FileBrowserDir       string `json:"file_browser_dir"`
+	ShowHiddenFiles      bool   `json:"show_hidden_files"`
 }
 
 var configState = struct {
@@ -323,17 +324,31 @@ func isLocalRequest(r *http.Request) bool {
 	return strings.EqualFold(host, "localhost") || (net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback())
 }
 
+func requestIP(r *http.Request) (string, error) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return "", fmt.Errorf("invalid peer address %q", host)
+	}
+	return ip.String(), nil
+}
+
 const settingsHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CrossBoard settings</title><style>
 *{box-sizing:border-box}body{margin:0;padding:24px;background:#111118;color:#e8e8f0;font:15px system-ui,sans-serif}
 main{max-width:680px;margin:auto}h1{color:#00ffe0}p,.note{color:#aaaabc}.field{display:grid;grid-template-columns:1fr 150px;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid #292936}
 input{width:100%;padding:10px;background:#1b1b27;border:1px solid #44445a;border-radius:6px;color:white}button{margin-top:22px;padding:11px 18px;background:#00ffe0;border:0;border-radius:6px;font-weight:bold;cursor:pointer}#status{margin-left:12px;color:#00ffe0}
+.toggle{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #292936}.toggle input{width:auto;accent-color:#00ffe0}
 @media(max-width:520px){.field{grid-template-columns:1fr}input{max-width:220px}}
 </style></head><body><main><h1>CrossBoard settings</h1>
 <p>Settings are saved to your user config. A server-port change takes effect after restarting CrossBoard. The file-browser folder controls the root directory available for browsing, downloads, and uploads.</p>
 <form id="settings">
 <label class="field"><span>File browser folder (absolute path)</span><input name="file_browser_dir" type="text"></label>
+<label class="toggle"><input name="show_hidden_files" type="checkbox"><span>Show hidden files in the file browser</span></label>
 <label class="field"><span>CrossBoard server port</span><input name="server_port" type="number" min="1" max="65535" required></label>
 <label class="field"><span>App device HTTP port</span><input name="device_port" type="number" min="1" max="65535" required></label>
 <label class="field"><span>Device request timeout (seconds)</span><input name="device_request_timeout_seconds" type="number" min="1" max="120" required></label>
@@ -343,7 +358,7 @@ input{width:100%;padding:10px;background:#1b1b27;border:1px solid #44445a;border
 </form><p class="note">By default, the file browser uses the folder containing the CrossBoard executable. Leave this field blank to restore that default, or enter an existing absolute path: Linux <code>/home/alex/Share</code>, macOS <code>/Users/alex/Share</code>, Windows <code>C:\Users\Alex\Share</code>. The selected folder and its contents are shared with connected clients. Device and ADB timeout values apply to subsequent operations. Tunnel startup timeout is used when CrossBoard next launches.</p></main>
 <script>
 const form=document.getElementById('settings'),status=document.getElementById('status');
-async function load(){const response=await fetch('/api/config');if(!response.ok)throw Error(await response.text());const config=await response.json();for(const [key,value] of Object.entries(config))form.elements[key].value=value;}
-form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Saving…';const config=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,key==='file_browser_dir'?value.trim():Number(value)]));try{const response=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});const text=await response.text();let result={};try{result=JSON.parse(text);}catch{}if(!response.ok)throw Error(result.error||text||'Could not save settings');status.textContent=result.restart_required?'Saved. Restart CrossBoard to apply the server port.':'Settings saved.';}catch(error){status.textContent=error.message;}});
+async function load(){const response=await fetch('/api/config');if(!response.ok)throw Error(await response.text());const config=await response.json();for(const [key,value] of Object.entries(config)){const field=form.elements[key];if(field.type==='checkbox')field.checked=Boolean(value);else field.value=value;}}
+form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Saving…';const config=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,key==='file_browser_dir'?value.trim():Number(value)]));config.show_hidden_files=form.elements.show_hidden_files.checked;try{const response=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});const text=await response.text();let result={};try{result=JSON.parse(text);}catch{}if(!response.ok)throw Error(result.error||text||'Could not save settings');status.textContent=result.restart_required?'Saved. Restart CrossBoard to apply the server port.':'Settings saved.';}catch(error){status.textContent=error.message;}});
 load().catch(error=>{status.textContent='Could not load settings: '+error.message;});
 </script></body></html>`

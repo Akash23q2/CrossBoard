@@ -34,7 +34,7 @@ func appLogf(format string, args ...any) {
 		appLogStore.entries = appLogStore.entries[len(appLogStore.entries)-maxAppLogEntries:]
 	}
 	appLogStore.Unlock()
-	if !terminalDashboardActive.Load() {
+	if !terminalDashboardActive.Load() && !desktopSessionAvailable() {
 		fmt.Printf("%s %s\n", entry.Time.Format(time.DateTime), entry.Message)
 	}
 }
