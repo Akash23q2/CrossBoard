@@ -43,6 +43,35 @@ Press `p` in the terminal dashboard to create a temporary pairing code. Enter th
 
 The server stores its signing key and pair metadata in the user configuration directory. Protected requests must include the JWT and both app marker headers. The Android companion is expected to store its token securely; client-side Android code is outside this repository.
 
+## Android app
+
+CrossBoard's companion app provides clipboard transfer, desktop controls, remote casting, file access, and live device status for Android.
+
+The Android source and APK releases are maintained in the [CrossBoard Android app repository](https://github.com/Akash23q2/crossboard_app).
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="resources/android-clipboard.png" width="220" alt="CrossBoard Android clipboard screen"><br>
+      <strong>Clipboard</strong>
+    </td>
+    <td align="center">
+      <img src="resources/android-actions.png" width="220" alt="CrossBoard Android actions screen"><br>
+      <strong>Desktop actions</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="resources/android-cast.png" width="220" alt="CrossBoard Android cast dialog"><br>
+      <strong>Remote casting</strong>
+    </td>
+    <td align="center">
+      <img src="resources/android-app-list.png" width="220" alt="CrossBoard Android app selection"><br>
+      <strong>App selection</strong>
+    </td>
+  </tr>
+</table>
+
 ## Comparison
 
 CrossBoard, KDE Connect, and Microsoft Phone Link overlap in device integration, but have different scope and requirements. This table describes their general approach; availability can vary by operating system, Android version, and device vendor.
