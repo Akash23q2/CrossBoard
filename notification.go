@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/gen2brain/beeep"
 	"golang.org/x/image/webp"
@@ -30,6 +32,10 @@ type pushedNotification struct {
 }
 
 var desktopNotify = beeep.Notify
+var notificationSession = struct {
+	sync.Mutex
+	seen map[[sha256.Size]byte]struct{}
+}{seen: make(map[[sha256.Size]byte]struct{})}
 
 func init() {
 	beeep.AppName = "CrossBoard"
@@ -68,11 +74,30 @@ func pushNotificationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	popupTitle := truncateNotificationText(app) + ": " + truncateNotificationText(title)
+	fingerprintData, err := json.Marshal([]string{app, title, text})
+	if err != nil {
+		http.Error(w, "could not identify notification", http.StatusInternalServerError)
+		return
+	}
+	fingerprint := sha256.Sum256(fingerprintData)
+	notificationSession.Lock()
+	if _, alreadyShown := notificationSession.seen[fingerprint]; alreadyShown {
+		notificationSession.Unlock()
+		writeNotificationSuccess(w)
+		return
+	}
 	if err := desktopNotify(popupTitle, truncateNotificationText(text), icon); err != nil {
+		notificationSession.Unlock()
 		appLogf("could not display Android notification: %v", err)
 		http.Error(w, "could not display notification", http.StatusInternalServerError)
 		return
 	}
+	notificationSession.seen[fingerprint] = struct{}{}
+	notificationSession.Unlock()
+	writeNotificationSuccess(w)
+}
+
+func writeNotificationSuccess(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]string{
 		"status":  "ok",
