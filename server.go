@@ -7,13 +7,14 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"strings"
 
 	"github.com/gorilla/websocket"
 )
 
 //register ui
 
-//go:embed static/index.html
+//go:embed resources/static/index.html
 var indexHtml string
 
 var upgrader = websocket.Upgrader{
@@ -38,7 +39,9 @@ func root(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	io.WriteString(w, indexHtml)
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	page := strings.ReplaceAll(indexHtml, "{{ICON_VERSION}}", appIconVersion())
+	io.WriteString(w, page)
 }
 
 func getHealth(w http.ResponseWriter, r *http.Request) {

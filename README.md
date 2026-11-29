@@ -1,53 +1,101 @@
 <p align="center">
-  <img src="./crossboard_icon.ico" width="88" alt="CrossBoard">
+  <img src="resources/crossboard_icon.png" width="112" alt="CrossBoard icon">
 </p>
 
 <h1 align="center">CrossBoard</h1>
 
 <p align="center">
-  Share your clipboard, files, and desktop controls between your computer and mobile devices.
+  A local-first bridge between an Android device and a desktop computer.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Akash23q2/CrossBoard/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-MIT-00bfa6" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/built%20with-Go-00add8" alt="Built with Go">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0f766e" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/language-Go-00add8" alt="Go">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-475569" alt="Linux, Windows, macOS">
 </p>
 
-CrossBoard runs a small server on your computer and provides a browser-based client for connected devices. Use it over your local network, through USB tethering, or from another network with an optional Cloudflare Tunnel. The companion Android app pairs with the server using a short code and a versioned JWT.
+CrossBoard runs a small HTTP and WebSocket server on your computer. A companion Android app can connect over a trusted LAN or an optional Cloudflare Tunnel to share clipboard content, browse files, send notifications, and control the desktop. Android application source is not included in this repository.
+
+The companion app is Android-only; this project does not include an iPhone or iPad app. An iPhone can reach the server from Safari, but the bundled browser client does not currently attach the required JWT headers: ordinary browser requests to protected pages and actions return `401 Unauthorized`. Browser authentication is needed before iOS can use those features. ADB and `scrcpy` casting is Android-only.
 
 ## Features
 
-- **Clipboard sync:** paired app devices can sync clipboards with the computer.
-- **Touchpad and remote input:** use the browser client for mouse and keyboard control; the Android app adds configurable multi-touch gestures.
-- **File transfer:** browse folders, upload files, and download files through the web client. Set the shared root folder in local settings; by default it is the folder containing the CrossBoard executable.
-- **Android app features:** launch installed Android apps, mirror the screen using scrcpy, and sync clipboards.
-- **Versioned pairing auth:** each pairing issues a signed JWT. Re-pairing advances the pair version and revokes older tokens.
-- **LAN and USB tethering:** CrossBoard prints a local URL and QR code. It prefers common USB-tethering IPv4 ranges when choosing a local address.
-- **Cross-network access:** optionally install `cloudflared` to get a temporary Cloudflare Tunnel URL. Connect multiple devices from different network seamlessly and share/access clipboard or files. Local network access continues if Cloudflare Tunnel is unavailable.
-- **Terminal dashboard:** view QR codes and recent logs, open help/settings, and use shortcuts while CrossBoard runs in an interactive terminal.
-- **Configurable server and device settings:** server/device ports, request timeouts, ADB timeout, and file-browser root are saved in the user configuration directory.
+- **Clipboard and remote input:** HTTP clipboard endpoints, WebSocket controls, keyboard input, and touchpad gestures.
+- **File transfer:** browse, upload, and download within a configured shared directory. Hidden files are off by default.
+- **Pairing and authorization:** short-lived pairing codes and versioned HS256 JWTs; pairing again revokes the previous token.
+- **LAN discovery:** private-subnet discovery and authenticated device-address refresh.
+- **Remote access:** optional Cloudflare Tunnel, while local access remains available.
+- **Android integration:** notification popups, installed-app refresh, and `scrcpy` screen or app casting through ADB.
+- **Desktop dashboard:** terminal UI for pairing, connection QR codes, ADB setup, logs, settings, and help.
+- **Settings:** server and device ports, timeouts, shared-folder path, and hidden-file visibility.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Android["Android companion"]
+    PC["CrossBoard desktop server"]
+    Browser["Browser client"]
+    ADB["ADB + scrcpy"]
+    Files["Configured shared folder"]
+    Tunnel["Optional Cloudflare Tunnel"]
+
+    Android <-->|"HTTP / WebSocket\nJWT-authenticated"| PC
+    Browser <-->|"HTTP / WebSocket"| PC
+    PC <--> Files
+    PC --> ADB
+    Tunnel --> PC
+```
+
+### Pairing
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant App as Android companion
+    participant Server as CrossBoard server
+
+    User->>Server: Press p to start pairing
+    Server-->>User: Temporary numeric code
+    User->>App: Enter the code
+    App->>Server: POST /pair
+    Server->>Server: Validate code and advance pair version
+    Server-->>App: Signed JWT
+    App->>Server: Authenticated requests
+    Server->>Server: Verify signature and current version
+```
+
+The server stores its signing key and current pair metadata in the user configuration directory. Protected requests must include the JWT and both app marker headers. The Android companion is expected to store its token securely; client-side Android code is outside this repository.
+
+## Comparison
+
+CrossBoard, KDE Connect, and Microsoft Phone Link overlap in device integration, but have different scope and requirements. This table describes their general approach; availability can vary by operating system, Android version, and device vendor.
+
+| Area | CrossBoard | KDE Connect | Microsoft Phone Link |
+| --- | --- | --- | --- |
+| Primary setup | Self-hosted desktop server and companion app | Paired devices on a local network | Windows app and Android companion |
+| Network model | LAN; optional Cloudflare Tunnel | Primarily local network | Microsoft services and supported local connections |
+| Desktop scope | Server targets Linux, Windows, macOS | Linux, Windows, macOS | Windows |
+| Native mobile app | Android companion; no iOS app | Android companion | Android companion |
+| File access | Browse a configured desktop folder | Device sharing and plugins | Phone Link file/photo features vary by device |
+| Screen/app casting | Android only, through ADB and `scrcpy` | Not a core feature | Available for selected Android devices |
+| Pair authorization | Pairing code and versioned JWT on the server | Device pairing and trust | Microsoft account/device association |
+
+CrossBoard is useful when you want a self-hosted desktop endpoint, a configurable shared folder, and direct ADB/`scrcpy` integration. It does not replace the companion app or the Android permissions those features require.
+
+## Requirements
+
+- Go version from `go.mod` to build from source.
+- Android device and a compatible CrossBoard companion app for paired phone features.
+- `adb` and `scrcpy` for Android app/screen casting.
+- `cloudflared` only for internet access through a Cloudflare Tunnel.
+- A graphical notification service for desktop notification popups.
+
+Some desktop input dependencies use native platform libraries. Consult [Build and platform notes](docs/BUILD.md) for platform-specific setup.
 
 ## Quick start
 
-### Run a release binary
-
-Download a binary from the [Releases](https://github.com/Akash23q2/CrossBoard/releases) page, then run it:
-
-```sh
-# Linux
-./crossboard
-```
-
-```powershell
-# Windows
-.\crossboard.exe
-```
-
-CrossBoard opens the CLI dashboard when run in a terminal. Scan the LAN QR code with a device on the same network. If the device is connected over USB tethering, use the tethering URL printed by CrossBoard.
-
 ### Build from source
-
-Install Go, clone the repository, and build:
 
 ```sh
 git clone https://github.com/Akash23q2/CrossBoard.git
@@ -56,116 +104,79 @@ go build -o crossboard .
 ./crossboard
 ```
 
-On Windows:
+On Windows, use PowerShell:
 
 ```powershell
 .\build_windows.ps1
 .\crossboard.exe
 ```
 
-The Windows build script creates a console executable using the embedded CrossBoard icon, so the CLI dashboard appears in its own console window when launched from the Start Menu. Build it on Windows with the Go toolchain and the C/C++ toolchain required by `robotgo`.
+The terminal dashboard starts the server automatically. Press `m` to switch QR modes:
 
-## Connect across networks
+- **App mode:** use the local-network address with a device on the same network.
+- **Cloudflared mode:** use the tunnel address for a device outside the local network. Install `cloudflared` and restart CrossBoard first.
 
-For connections outside your LAN, install [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/) on the computer running CrossBoard, then restart CrossBoard. It starts a temporary tunnel automatically when available; the tunnel URL is shown in the terminal dashboard. Press `m` to switch between App mode (local network QR) and Cloudflared mode (internet QR).
+Press `p` to open pairing mode. Enter the displayed code in the Android companion app. See [Pairing and authentication](docs/PAIRING.md) for the request contract.
 
-Without `cloudflared`, CrossBoard continues to serve over the LAN. A Cloudflare Tunnel provides access to the CrossBoard web server; it does **not** make a phone's private IP reachable from the computer for direct traffic such as ADB.
+### Optional APK installation
 
-## Android app
+In the dashboard, press `a`, connect and authorize the phone over USB, then press `c`. CrossBoard enables ADB over TCP on port `2004`. When asked, press `y` to install an APK or `n` to skip.
 
-### Pair an app device
+APK lookup checks `resources/` next to the executable, the macOS app bundle's `Contents/Resources`, then the executable directory. It prefers a file named `crossboard.apk`; otherwise it installs a single `.apk` candidate. If multiple unnamed APKs are found, rename the intended one to `crossboard.apk`.
 
-Scan the CrossBoard server QR code in the Android app, then press `p` in the terminal dashboard to activate pairing for five minutes and display an eight-digit code. The app submits it to `POST /pair` with `device_name` and `platform`; CrossBoard returns a Bearer JWT, `pair_id`, and version. Pairing again increments the version and revokes every older JWT for that pair.
+### Run tests
 
-The app must send `Authorization: Bearer <jwt>`, `is_app: true`, and `X-Is-App: true` on all requests, including the `/ws` WebSocket handshake and notification pushes. The server verifies the JWT signature and compares its `ver` claim to the current pair version before routing protected requests. Missing, invalid, or revoked tokens receive `401 Unauthorized` with `token_version_mismatch`. The `/pair` endpoint is exempt so a client can re-pair without sending a stale token.
+```sh
+./tests/run.sh
+```
 
-The server stores its 256-bit HS256 signing key, pair ID, version, and paired device metadata in `pair_auth.json` under the user config directory with owner-only permissions. The Android app should persist its JWT encrypted with Android Keystore AES-GCM and clear it and reconnect after any `401`. Tokens are accepted only in the Authorization header, never in URLs.
+The Go unit tests remain beside their packages, which lets them test internal package behavior without exporting implementation details. The script runs the repository-wide test suite and `go vet`.
 
-Install `adb` (Android platform-tools) and [scrcpy](https://github.com/Genymobile/scrcpy/blob/master/doc/README.md#installation) on the CrossBoard computer. In the terminal dashboard, press `a`, connect the phone by USB, enable USB debugging and accept its authorization prompt, then connect it to Wi-Fi and press `c`. CrossBoard enables ADB TCP on port `2004` and connects to the phone's Wi-Fi address.
-
-The app-list upload and query contract is documented in [DEVICE_APPS_API.md](DEVICE_APPS_API.md). Authenticated clients may upload app data through `POST /device-apps`; `/cast/apps-info` uses the same handler.
-
-### Notification broadcasting
-
-The Android notification listener can POST notifications to `/pushnotification` with the same Bearer JWT and app headers. CrossBoard uses the cross-platform `beeep` library to show an operating-system desktop popup, using the app and notification title plus its message. An optional Base64 WebP icon is converted to PNG for the popup. The server responds `200 OK` after display, or `500` if the desktop notification service cannot show it; a graphical desktop notification service must be available.
-
-## Desktop shortcuts
-
-These shortcuts are handled by the computer running CrossBoard:
-
-| Shortcut | Action |
-| --- | --- |
-| `Alt+C` | Copy selected PC text and send it to the paired app device. |
-| `Alt+V` | Fetch device clipboard text, copy it to the PC, then paste. |
-| `Alt+K` | Connect over ADB TCP port `2004` and start scrcpy. |
-
-The CLI dashboard is the default. The separate cast/app-manager window remains available when explicitly launched with `--desktop` from a terminal; it uses Chrome, Edge, Chromium, or Brave in app mode.
-
-On Linux, the first graphical launch installs a per-user **CrossBoard** entry in the desktop app launcher (GNOME Dash) with the embedded PNG icon. The entry opens the CLI dashboard in a terminal window. Use `--terminal` to select the CLI explicitly.
-
-On Windows, build with `build_windows.ps1`; the executable uses the embedded icon and registers a Start Menu shortcut on first launch. On macOS, the first launch installs `~/Applications/CrossBoard.app` with the embedded ICNS icon and opens the CLI dashboard in Terminal. **Exit CrossBoard** stops the server.
-
-Press `k` in the terminal dashboard or `Alt+K` to open the phone mirror in a separate scrcpy window titled **CrossBoard**. Its window and API routes are restricted to localhost and do not require a device-pairing JWT. Requests from LAN devices still require valid JWT authentication.
-
-Use **Refresh from phone** in the cast window to request and persist the latest installed-app list from the paired Android service.
-
-## Browser controls and gestures
-
-The bundled browser interface is not yet JWT-aware. Protected browser routes therefore require a paired client that sends the Bearer token and both app headers; opening the URL in an ordinary browser currently returns `401`. The local CrossBoard app manager is separate and works from its localhost-only standalone window.
-
-In the remote-control interface:
-
-| Gesture | Action |
-| --- | --- |
-| One-finger move | Move the PC pointer |
-| One-finger tap | Left-click |
-| Two-finger tap | Right-click |
-| Two-finger swipe | Scroll |
-| Three- or four-finger swipe | Trigger a configurable keyboard shortcut |
-
-Gesture shortcuts can be edited in the remote-control panel. Enter a key or combination such as `alt+tab` or `win+n`, or use `off` to disable a gesture. Gesture mappings are saved in that browser's local storage.
-
-## File transfer
-
-Use the web client's file browser to navigate folders, download files, and upload files. The file-browser root is configurable in Settings, opened with `s` from the terminal dashboard. Hidden dotfiles are omitted by default; enable **Show hidden files in the file browser** in Settings to list them. By default, the root is the directory containing the CrossBoard executable. Only choose a directory you intend to share: its contents are made available to connected clients.
-
-The server confines file operations to the configured root and rejects paths that escape it, including symlinks leading outside the root.
-
-## Terminal dashboard
-
-In an interactive terminal, CrossBoard opens a dashboard with the LAN QR code visible by default. Press:
+## Dashboard shortcuts
 
 | Key | Action |
 | --- | --- |
-| `h` | Open the web help page |
-| `p` | Activate pairing mode and display an eight-digit code for five minutes |
-| `a` | Open ADB setup; connect the phone by USB and press `c` to configure TCP port `2004` |
-| `c` | Run ADB setup when the ADB setup panel is open |
-| `m` | Toggle between App mode (LAN QR) and Cloudflared mode (internet QR) |
-| `r` | Redraw the dashboard |
-| `s` | Open local settings |
+| `m` | Switch between App (LAN) and Cloudflared (internet) QR modes |
+| `p` | Start pairing and show a temporary code |
+| `a` | Open ADB setup |
+| `c` | Configure ADB TCP on port `2004` while ADB setup is open |
+| `k` | Start `scrcpy` for the paired phone |
 | `l` | Open recent logs |
-| `q` | Exit CrossBoard |
+| `s` | Open local settings |
+| `h` | Open help |
+| `?` | Show global shortcuts |
+| `q` | Exit |
 
-Dashboard keys work while the terminal is focused. Non-interactive launches print regular logs instead.
+## Configuration and file access
 
-## Settings and configuration
+Settings are available locally with `s`. The configuration file is stored under the operating system's user configuration directory in `CrossBoard` (for example, `~/.config/CrossBoard/config.json` on Linux).
 
-The CrossBoard HTTP server starts automatically when the app launches. Settings are available from the terminal dashboard with `s` and are restricted to requests from the CrossBoard computer. They include:
+The file browser shares only the configured root and its descendants. Paths that escape the root, including symlinks pointing outside it, are rejected. Hidden dotfiles are not listed unless **Show hidden files in the file browser** is enabled in Settings.
 
-- CrossBoard server port (default `5050`; restart required after changing)
-- File-browser root folder
-- Cloudflare Tunnel startup timeout
-- ADB connection timeout
+Allow inbound connections only from networks you trust. The server listens on the configured port (default `5050`); do not expose it directly to the public internet.
 
-Configuration is saved as `config.json` under the operating system's user configuration directory in `CrossBoard` (typically `~/.config/CrossBoard/config.json` on Linux).
+## Project layout
 
-## Network and permissions
+```text
+.
+├── docs/                 Protocols, API references, and platform notes
+├── resources/            App icons, optional APK, and embedded web client
+│   └── static/           Embedded browser client
+├── tests/                Test runner
+├── *.go                  Go server and desktop integration
+├── go.mod, go.sum        Go dependencies
+└── build_windows.ps1     Windows build helper
+```
 
-Devices on the same LAN can connect using the printed local URL. For USB tethering, connect the phone to the computer with USB tethering enabled and use the URL/QR printed for that network interface. CrossBoard prioritizes common USB tethering address ranges when selecting its local IPv4 address.
+## Documentation
 
-If a firewall blocks access, allow inbound TCP to the configured CrossBoard server port from your trusted private network only. Do not expose the server port publicly.
+- [Documentation index](docs/README.md)
+- [Build and platform notes](docs/BUILD.md)
+- [Pairing and authentication](docs/PAIRING.md)
+- [Subnet discovery protocol](docs/SUBNET_DISCOVERY_PROTOCOL.md)
+- [Device apps API](docs/DEVICE_APPS_API.md)
+- [Architecture and design notes](docs/ARCHITECTURE.md)
 
 ## License
 
-CrossBoard is licensed under the [MIT License](LICENSE).
+CrossBoard is distributed under the [MIT License](LICENSE).

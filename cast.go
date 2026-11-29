@@ -183,21 +183,55 @@ func setupADBForScrcpy() (string, error) {
 }
 
 func installCrossBoardAPK(device string) error {
-	apkPath := filepath.Join(appHome, "crossboard.apk")
-	info, err := os.Stat(apkPath)
+	apkPath, err := findCrossBoardAPK()
 	if err != nil {
-		return fmt.Errorf("could not find crossboard.apk next to the CrossBoard executable: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("crossboard.apk is not a regular file")
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "adb", "-s", device, "install", apkPath).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("could not install CrossBoard APK: %s", commandOutput(err, output))
+		return fmt.Errorf("could not install %s: %s", filepath.Base(apkPath), commandOutput(err, output))
 	}
 	return nil
+}
+
+func findCrossBoardAPK() (string, error) {
+	directories := []string{filepath.Join(appHome, "resources"), filepath.Join(appHome, "..", "Resources"), appHome}
+	var fallback []string
+	for _, directory := range directories {
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return "", fmt.Errorf("could not search for an APK in %s: %w", directory, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".apk") {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return "", fmt.Errorf("could not inspect APK %s: %w", filepath.Join(directory, entry.Name()), err)
+			}
+			if !info.Mode().IsRegular() {
+				continue
+			}
+			path := filepath.Join(directory, entry.Name())
+			if strings.EqualFold(entry.Name(), "crossboard.apk") {
+				return path, nil
+			}
+			fallback = append(fallback, path)
+		}
+	}
+	if len(fallback) == 1 {
+		return fallback[0], nil
+	}
+	if len(fallback) > 1 {
+		return "", fmt.Errorf("multiple APK files found; keep one APK or name the intended package crossboard.apk")
+	}
+	return "", fmt.Errorf("no APK found; put crossboard.apk or a single .apk file beside the CrossBoard executable or in its resources directory")
 }
 
 func adbUSBDeviceSerial(output string) (string, error) {

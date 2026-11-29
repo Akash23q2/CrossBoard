@@ -224,7 +224,9 @@ func deviceAppManagerPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(deviceAppManagerHTML))
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	page := strings.ReplaceAll(deviceAppManagerHTML, "{{ICON_VERSION}}", appIconVersion())
+	_, _ = w.Write([]byte(page))
 }
 
 // POST /apps-manager/open
@@ -256,6 +258,9 @@ func openDeviceAppManagerWindow() error {
 			path = found
 		}
 		args := []string{"--app=" + pageURL, "--window-size=920,760"}
+		if configDir, err := os.UserConfigDir(); err == nil {
+			args = append(args, "--user-data-dir="+filepath.Join(configDir, "CrossBoard", "cast-browser"))
+		}
 		if runtime.GOOS == "linux" {
 			args = append(args, "--class=CrossBoard", "--name=CrossBoard")
 		}
@@ -312,7 +317,8 @@ const deviceAppManagerHTML = `<!DOCTYPE html>
 <title>CrossBoard</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="application-name" content="CrossBoard">
-<link rel="icon" href="/crossboard_icon.png?v=2" type="image/png" sizes="256x256">
+<link rel="icon" href="/crossboard_icon.png?v={{ICON_VERSION}}" type="image/png" sizes="256x256">
+<link rel="icon" href="/crossboard_icon.ico?v={{ICON_VERSION}}" type="image/x-icon" sizes="any">
 <style>
 :root{color-scheme:light dark;--bg1:#e6ecf6;--bg2:#c9d3e4;--panel:rgba(255,255,255,.82);--solid:#ffffff;--text:#1c2130;--muted:#677088;--line:rgba(28,33,48,.12);--accent:#2f6bff;--danger:#e5484d;--hover:rgba(47,107,255,.10);--field:rgba(255,255,255,.95);--chip:rgba(28,33,48,.07);--edge:#1c2130;--shadow:0 12px 40px rgba(28,33,48,.2)}
 @media (prefers-color-scheme:dark){:root{--bg1:#1a1e2a;--bg2:#10131b;--panel:rgba(34,39,52,.86);--solid:#222736;--text:#eceff6;--muted:#9aa2b8;--line:rgba(255,255,255,.10);--accent:#5f8cff;--hover:rgba(95,140,255,.16);--field:rgba(20,23,31,.92);--chip:rgba(255,255,255,.08);--edge:#05070b;--shadow:0 12px 40px rgba(0,0,0,.55)}}
