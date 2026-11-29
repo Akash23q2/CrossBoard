@@ -37,6 +37,15 @@ func cachedDeviceHasPackage(pkg string) bool {
 	return false
 }
 
+func cachedDeviceAppName(pkg string) string {
+	for _, app := range snapshotDeviceApps() {
+		if app.Package == pkg {
+			return app.Name
+		}
+	}
+	return ""
+}
+
 func iconDataURI(icon string) string {
 	icon = strings.TrimSpace(icon)
 	switch {

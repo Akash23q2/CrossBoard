@@ -107,9 +107,23 @@ func parseCastBool(values []string) (bool, error) {
 }
 
 func scrcpyArgs(ip, packageName string, screenOff, isPotrait, noAudio bool) []string {
+	windowTitle := "CrossBoard"
+	if packageName != "" {
+		windowTitle = cachedDeviceAppName(packageName)
+		if windowTitle == "" {
+			windowTitle = packageName
+		}
+	} else {
+		pairingAuth.RLock()
+		deviceName := strings.TrimSpace(pairingAuth.deviceName)
+		pairingAuth.RUnlock()
+		if deviceName != "" {
+			windowTitle = deviceName
+		}
+	}
 	args := []string{
 		"--tcpip=" + net.JoinHostPort(ip, scrcpyTCPPort),
-		"--window-title=CrossBoard",
+		"--window-title=" + windowTitle,
 	}
 	if packageName != "" {
 		if isPotrait {
