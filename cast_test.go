@@ -100,12 +100,16 @@ func TestScrcpyArgs(t *testing.T) {
 	}
 }
 
-func TestInstallCrossBoardAPKUsesDeviceAndExecutableDirectory(t *testing.T) {
+func TestInstallCrossBoardAPKUsesDeviceAndResourcesDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake adb executable uses a POSIX shell script")
 	}
 	dir := t.TempDir()
-	apkPath := filepath.Join(dir, "crossboard.apk")
+	resourcesDir := filepath.Join(dir, "resources")
+	if err := os.Mkdir(resourcesDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	apkPath := filepath.Join(resourcesDir, "crossboard.apk")
 	if err := os.WriteFile(apkPath, []byte("apk"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +135,37 @@ func TestInstallCrossBoardAPKUsesDeviceAndExecutableDirectory(t *testing.T) {
 	want := "-s\n192.168.1.20:2004\ninstall\n" + apkPath + "\n"
 	if string(args) != want {
 		t.Fatalf("adb install args = %q, want %q", args, want)
+	}
+}
+
+func TestFindCrossBoardAPKSelectsUniqueAPKAndRejectsAmbiguousCandidates(t *testing.T) {
+	dir := t.TempDir()
+	previousHome := appHome
+	appHome = dir
+	t.Cleanup(func() { appHome = previousHome })
+	resourcesDir := filepath.Join(dir, "resources")
+	if err := os.Mkdir(resourcesDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	first := filepath.Join(resourcesDir, "release.apk")
+	if err := os.WriteFile(first, []byte("apk"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := findCrossBoardAPK(); err != nil || got != first {
+		t.Fatalf("findCrossBoardAPK() = (%q, %v), want %q", got, err, first)
+	}
+	if err := os.WriteFile(filepath.Join(resourcesDir, "debug.apk"), []byte("apk"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findCrossBoardAPK(); err == nil || !strings.Contains(err.Error(), "multiple APK files") {
+		t.Fatalf("ambiguous APK search error = %v, want multiple APK diagnostic", err)
+	}
+	canonical := filepath.Join(dir, "crossboard.apk")
+	if err := os.WriteFile(canonical, []byte("apk"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := findCrossBoardAPK(); err != nil || got != canonical {
+		t.Fatalf("canonical APK lookup = (%q, %v), want %q", got, err, canonical)
 	}
 }
 

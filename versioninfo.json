@@ -14,5 +14,5 @@
     "ProductName": "CrossBoard",
     "ProductVersion": "1.0.0"
   },
-  "IconPath": "crossboard_icon.ico"
+  "IconPath": "resources/crossboard_icon.ico"
 }
