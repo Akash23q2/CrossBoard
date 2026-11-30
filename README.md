@@ -5,7 +5,7 @@
 <h1 align="center">CrossBoard for Desktop</h1>
 
 <p align="center">
-  A local-first Android-to-desktop bridge for clipboard sharing, file transfer, remote control, and screen casting.
+  A local-first Android-to-desktop bridge aiming to outperform KDE Connect and Microsoft Phone Link on clipboard sharing, file transfer, remote control, and screen casting.
 </p>
 
 <p align="center">
