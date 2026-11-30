@@ -1,0 +1,103 @@
+name: Release builds
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            runner: ubuntu-24.04
+            goos: linux
+            goarch: amd64
+            archive: CrossBoard-linux-amd64.tar.gz
+          - name: Windows x64
+            runner: windows-2025
+            goos: windows
+            goarch: amd64
+            archive: CrossBoard-windows-amd64.zip
+          - name: macOS Intel
+            runner: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            archive: CrossBoard-macos-amd64.tar.gz
+          - name: macOS Apple Silicon
+            runner: macos-15
+            goos: darwin
+            goarch: arm64
+            archive: CrossBoard-macos-arm64.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install Linux desktop input dependencies
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxtst-dev libxinerama-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxdo-dev
+
+      - name: Install Windows C compiler
+        if: matrix.goos == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          update: true
+          install: mingw-w64-x86_64-gcc
+
+      - name: Build executable
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "1"
+        run: |
+          mkdir -p dist/package
+          if [ "$GOOS" = "windows" ]; then
+            go build -o dist/package/crossboard.exe .
+          else
+            go build -o dist/package/crossboard .
+          fi
+          cp README.md LICENSE dist/package/
+
+      - name: Package Windows build
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/package/* -DestinationPath "dist/${{ matrix.archive }}"
+
+      - name: Package Unix build
+        if: matrix.goos != 'windows'
+        run: tar -czf "dist/${{ matrix.archive }}" -C dist/package .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: dist/${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release assets
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub release and attach builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/CrossBoard-* --title "CrossBoard $TAG" --generate-notes

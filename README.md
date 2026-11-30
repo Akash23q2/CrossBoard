@@ -124,6 +124,21 @@ CrossBoard is useful when you want a self-hosted desktop endpoint, a configurabl
 
 Some desktop input dependencies use native platform libraries. Consult [Build and platform notes](docs/BUILD.md) for platform-specific setup.
 
+## Download
+
+Download a packaged desktop build from the [latest CrossBoard release](https://github.com/Akash23q2/CrossBoard/releases/latest):
+
+| Platform | Download |
+| --- | --- |
+| Windows x64 | [CrossBoard-windows-amd64.zip](https://github.com/Akash23q2/CrossBoard/releases/latest/download/CrossBoard-windows-amd64.zip) |
+| macOS Intel | [CrossBoard-macos-amd64.tar.gz](https://github.com/Akash23q2/CrossBoard/releases/latest/download/CrossBoard-macos-amd64.tar.gz) |
+| macOS Apple Silicon | [CrossBoard-macos-arm64.tar.gz](https://github.com/Akash23q2/CrossBoard/releases/latest/download/CrossBoard-macos-arm64.tar.gz) |
+| Linux x64 | [CrossBoard-linux-amd64.tar.gz](https://github.com/Akash23q2/CrossBoard/releases/latest/download/CrossBoard-linux-amd64.tar.gz) |
+
+Each archive includes the CrossBoard executable, README, and license. Version-tagged builds are packaged and attached to GitHub Releases automatically. The Android app is distributed separately from the [CrossBoard Android app repository](https://github.com/Akash23q2/crossboard_app).
+
+The download links become available after the first version tag is published; no desktop release exists yet.
+
 ## Quick start
 
 ### Build from source
