@@ -72,6 +72,26 @@ The Android source and APK releases are maintained in the [CrossBoard Android ap
   </tr>
 </table>
 
+## Desktop cast manager
+
+The CrossBoard desktop cast manager lets you mirror a connected Android phone, launch individual apps in separate scrcpy windows, and browse the phone's installed apps.
+
+<p align="center">
+  <img src="resources/crossboard-desktop-cast.png" width="1000" alt="CrossBoard desktop cast manager showing phone casting controls and installed apps">
+</p>
+
+### Desktop keyboard shortcuts
+
+With CrossBoard running and an Android device paired, use these global shortcuts from the desktop:
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+C` | Copy the selected desktop text and send it to the Android clipboard. |
+| `Alt+V` | Fetch the Android clipboard, copy it to the desktop clipboard, and paste it. |
+| `Alt+K` | Open the cast manager to mirror the phone or launch an app. |
+
+Shortcut availability depends on the desktop input backend and permissions. On Linux, CrossBoard needs access to the keyboard input device; see [Build and platform notes](docs/BUILD.md).
+
 ## Comparison
 
 CrossBoard, KDE Connect, and Microsoft Phone Link overlap in device integration, but have different scope and requirements. This table describes their general approach; availability can vary by operating system, Android version, and device vendor.
