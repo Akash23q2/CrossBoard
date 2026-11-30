@@ -1,22 +1,32 @@
 <p align="center">
-  <img src="resources/crossboard_icon.png" width="112" alt="CrossBoard icon">
+  <img src="resources/crossboard_icon.png" width="120" height="120" alt="CrossBoard icon">
 </p>
 
-<h1 align="center">CrossBoard</h1>
+<h1 align="center">CrossBoard for Desktop</h1>
 
 <p align="center">
-  A local-first bridge between an Android device and a desktop computer.
+  A local-first Android-to-desktop bridge for clipboard sharing, file transfer, remote control, and screen casting.
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0f766e" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/language-Go-00add8" alt="Go">
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-475569" alt="Linux, Windows, macOS">
+  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-475569?style=flat-square" alt="Desktop platforms">
+  <img src="https://img.shields.io/badge/Language-Go-00add8?style=flat-square" alt="Go">
+  <img src="https://img.shields.io/badge/Companion-Android-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android companion">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License"></a>
 </p>
 
-CrossBoard runs a small HTTP and WebSocket server on your computer. A companion Android app can connect over a trusted LAN or an optional Cloudflare Tunnel to share clipboard content, browse files, send notifications, and control the desktop. Android application source is not included in this repository.
+<p align="center">
+  <a href="#screenshots">Screenshots</a> &bull;
+  <a href="#features">Features</a> &bull;
+  <a href="#comparison">Comparison</a> &bull;
+  <a href="#desktop-cast-manager">Cast Manager</a> &bull;
+  <a href="#quick-start">Setup</a> &bull;
+  <a href="docs/README.md">Docs</a>
+</p>
 
-The companion app is Android-only; this project does not include an iPhone or iPad app. An iPhone can reach the server from Safari, but the bundled browser client does not currently attach the required JWT headers: ordinary browser requests to protected pages and actions return `401 Unauthorized`. Browser authentication is needed before iOS can use those features. ADB and `scrcpy` casting is Android-only.
+---
+
+CrossBoard runs an HTTP and WebSocket server on your computer. Pair it with the Android companion app over your local network or an optional Cloudflare Tunnel to share clipboard content, browse files, send notifications, control the desktop, and cast Android screens or apps. The Android app is maintained separately in the [CrossBoard Android app repository](https://github.com/Akash23q2/crossboard_app).
 
 ## Features
 
@@ -28,6 +38,23 @@ The companion app is Android-only; this project does not include an iPhone or iP
 - **Android integration:** notification popups, installed-app refresh, and `scrcpy` screen or app casting through ADB.
 - **Desktop dashboard:** terminal UI for pairing, connection QR codes, ADB setup, logs, settings, and help.
 - **Settings:** server and device ports, timeouts, shared-folder path, and hidden-file visibility.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="resources/android-clipboard.png" width="220" alt="CrossBoard Android clipboard screen"></td>
+    <td align="center"><img src="resources/android-actions.png" width="220" alt="CrossBoard Android desktop actions"></td>
+    <td align="center"><img src="resources/android-cast.png" width="220" alt="CrossBoard Android remote cast controls"></td>
+    <td align="center"><img src="resources/android-app-list.png" width="220" alt="CrossBoard Android app selection"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Clipboard</strong></td>
+    <td align="center"><strong>Actions</strong></td>
+    <td align="center"><strong>Casting</strong></td>
+    <td align="center"><strong>App selection</strong></td>
+  </tr>
+</table>
 
 ## How it works
 
@@ -49,28 +76,7 @@ CrossBoard's companion app provides clipboard transfer, desktop controls, remote
 
 The Android source and APK releases are maintained in the [CrossBoard Android app repository](https://github.com/Akash23q2/crossboard_app).
 
-<table>
-  <tr>
-    <td align="center">
-      <img src="resources/android-clipboard.png" width="220" alt="CrossBoard Android clipboard screen"><br>
-      <strong>Clipboard</strong>
-    </td>
-    <td align="center">
-      <img src="resources/android-actions.png" width="220" alt="CrossBoard Android actions screen"><br>
-      <strong>Desktop actions</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="resources/android-cast.png" width="220" alt="CrossBoard Android cast dialog"><br>
-      <strong>Remote casting</strong>
-    </td>
-    <td align="center">
-      <img src="resources/android-app-list.png" width="220" alt="CrossBoard Android app selection"><br>
-      <strong>App selection</strong>
-    </td>
-  </tr>
-</table>
+The companion app is Android-only; there is no iOS app. iPhones can reach the server in Safari, but protected browser features require browser authentication, which is not currently implemented. ADB and `scrcpy` casting are Android-only.
 
 ## Desktop cast manager
 
