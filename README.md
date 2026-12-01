@@ -43,15 +43,15 @@ CrossBoard runs an HTTP and WebSocket server on your computer. Pair it with the 
 
 <table>
   <tr>
-    <td align="center"><img src="resources/android-clipboard.png" width="220" alt="CrossBoard Android clipboard screen"></td>
-    <td align="center"><img src="resources/android-actions.png" width="220" alt="CrossBoard Android desktop actions"></td>
     <td align="center"><img src="resources/android-cast.png" width="220" alt="CrossBoard Android remote cast controls"></td>
+    <td align="center"><img src="resources/android-actions.png" width="220" alt="CrossBoard Android desktop actions"></td>
+    <td align="center"><img src="resources/android-clipboard.png" width="220" alt="CrossBoard Android clipboard screen"></td>
     <td align="center"><img src="resources/android-app-list.png" width="220" alt="CrossBoard Android app selection"></td>
   </tr>
   <tr>
-    <td align="center"><strong>Clipboard</strong></td>
-    <td align="center"><strong>Actions</strong></td>
     <td align="center"><strong>Casting</strong></td>
+    <td align="center"><strong>Actions</strong></td>
+    <td align="center"><strong>Clipboard</strong></td>
     <td align="center"><strong>App selection</strong></td>
   </tr>
 </table>
