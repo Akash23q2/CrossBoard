@@ -20,7 +20,7 @@
   <a href="#features">Features</a> &bull;
   <a href="#comparison">Comparison</a> &bull;
   <a href="#desktop-cast-manager">Cast Manager</a> &bull;
-  <a href="#quick-start">Setup</a> &bull;
+  <a href="#setup">Setup</a> &bull;
   <a href="docs/README.md">Docs</a>
 </p>
 
@@ -35,7 +35,7 @@ CrossBoard runs an HTTP and WebSocket server on your computer. Pair it with the 
 - **Pairing and authorization:** short-lived pairing codes and versioned HS256 JWTs; pairing again revokes the previous token.
 - **LAN discovery:** private-subnet discovery and authenticated device-address refresh.
 - **Remote access:** optional Cloudflare Tunnel, while local access remains available.
-- **Android integration:** notification popups, installed-app refresh, and `scrcpy` screen or app casting through ADB.
+- **Android integration:** terminal ADB setup over USB, optional prompted APK installation, notification popups, installed-app refresh, and `scrcpy` screen or app casting.
 - **Desktop dashboard:** terminal UI for pairing, connection QR codes, ADB setup, logs, settings, and help.
 - **Settings:** server and device ports, timeouts, shared-folder path, and hidden-file visibility.
 
@@ -139,7 +139,21 @@ Archives include the CrossBoard executable, README, and license. macOS DMGs cont
 
 macOS builds are not signed or notarized, so macOS may require allowing the app under **System Settings → Privacy & Security** on first launch.
 
-## Quick start
+## Setup
+
+1. Download the desktop server for your computer's operating system from the table above. Extract the archive if you chose one; for macOS, open the matching DMG and drag **CrossBoard.app** into Applications.
+2. Install Android Debug Bridge (`adb`) on the computer and make sure it is available in your terminal. Install `scrcpy` as well if you want to cast the phone screen or individual apps.
+3. Launch CrossBoard. The server starts automatically and opens the terminal dashboard.
+4. In the dashboard, press `a` to open **ADB setup**. Connect the Android phone to the computer with USB, enable USB debugging in Android developer options, and accept the phone's authorization prompt. Connect the phone to Wi-Fi, then press `c` in the ADB setup panel. CrossBoard enables ADB over TCP on port `2004` and connects to the phone.
+5. When asked whether to install the Android app, press `y` if `crossboard.apk` is available to CrossBoard; it will run `adb install`. Press `n` to skip. If the APK is not present or you prefer to install it separately, download it from the [Android app's latest release](https://github.com/Akash23q2/crossboard_app/releases/latest), then sideload it from the folder containing the APK:
+
+   ```sh
+   adb install crossboard.apk
+   ```
+
+6. Open CrossBoard on Android, use the App/LAN QR code to connect to the desktop server, and press `p` in the desktop dashboard to start pairing. Enter the temporary pairing code in the Android app. Both devices should be on the same local network.
+
+For internet access instead of LAN, install `cloudflared`, restart CrossBoard, and press `m` to switch the dashboard to Cloudflared mode before scanning its QR code.
 
 ### Build from source
 
@@ -156,17 +170,6 @@ On Windows, use PowerShell:
 .\build_windows.ps1
 .\crossboard.exe
 ```
-
-The terminal dashboard starts the server automatically. Press `m` to switch QR modes:
-
-- **App mode:** use the local-network address with a device on the same network.
-- **Cloudflared mode:** use the tunnel address for a device outside the local network. Install `cloudflared` and restart CrossBoard first.
-
-Press `p` to open pairing mode. Enter the displayed code in the Android companion app. See [Pairing and authentication](docs/PAIRING.md) for the request contract.
-
-### Optional APK installation
-
-In the dashboard, press `a`, connect and authorize the phone over USB, then press `c`. CrossBoard enables ADB over TCP on port `2004`. When asked, press `y` to install an APK or `n` to skip.
 
 APK lookup checks `resources/` next to the executable, the macOS app bundle's `Contents/Resources`, then the executable directory. It prefers a file named `crossboard.apk`; otherwise it installs a single `.apk` candidate. If multiple unnamed APKs are found, rename the intended one to `crossboard.apk`.
 
