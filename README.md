@@ -56,6 +56,26 @@ CrossBoard runs an HTTP and WebSocket server on your computer. Pair it with the 
   </tr>
 </table>
 
+## Desktop cast manager
+
+The CrossBoard desktop cast manager lets you mirror a connected Android phone, launch individual apps in separate scrcpy windows, and browse the phone's installed apps.
+
+<p align="center">
+  <img src="resources/crossboard-desktop-cast.png" width="1000" alt="CrossBoard desktop cast manager showing phone casting controls and installed apps">
+</p>
+
+### Desktop keyboard shortcuts
+
+With CrossBoard running and an Android device paired, use these global shortcuts from the desktop:
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+C` | Copy the selected desktop text and send it to the Android clipboard. |
+| `Alt+V` | Fetch the Android clipboard, copy it to the desktop clipboard, and paste it. |
+| `Alt+K` | Open the cast manager to mirror the phone or launch an app. |
+
+Shortcut availability depends on the desktop input backend and permissions. On Linux, CrossBoard needs access to the keyboard input device; see [Build and platform notes](docs/BUILD.md).
+
 ## How it works
 
 <p align="center">
@@ -77,26 +97,6 @@ CrossBoard's companion app provides clipboard transfer, desktop controls, remote
 The Android source and APK releases are maintained in the [CrossBoard Android app repository](https://github.com/Akash23q2/crossboard_app).
 
 The companion app is Android-only; there is no iOS app. iPhones can reach the server in Safari, but protected browser features require browser authentication, which is not currently implemented. ADB and `scrcpy` casting are Android-only.
-
-## Desktop cast manager
-
-The CrossBoard desktop cast manager lets you mirror a connected Android phone, launch individual apps in separate scrcpy windows, and browse the phone's installed apps.
-
-<p align="center">
-  <img src="resources/crossboard-desktop-cast.png" width="1000" alt="CrossBoard desktop cast manager showing phone casting controls and installed apps">
-</p>
-
-### Desktop keyboard shortcuts
-
-With CrossBoard running and an Android device paired, use these global shortcuts from the desktop:
-
-| Shortcut | Action |
-| --- | --- |
-| `Alt+C` | Copy the selected desktop text and send it to the Android clipboard. |
-| `Alt+V` | Fetch the Android clipboard, copy it to the desktop clipboard, and paste it. |
-| `Alt+K` | Open the cast manager to mirror the phone or launch an app. |
-
-Shortcut availability depends on the desktop input backend and permissions. On Linux, CrossBoard needs access to the keyboard input device; see [Build and platform notes](docs/BUILD.md).
 
 ## Comparison
 
