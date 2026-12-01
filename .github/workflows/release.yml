@@ -21,21 +21,25 @@ jobs:
             goos: linux
             goarch: amd64
             archive: CrossBoard-linux-amd64.tar.gz
+            binary: CrossBoard-linux-amd64
           - name: Windows x64
             runner: windows-2025
             goos: windows
             goarch: amd64
             archive: CrossBoard-windows-amd64.zip
+            binary: CrossBoard-windows-amd64.exe
           - name: macOS Intel
             runner: macos-15-intel
             goos: darwin
             goarch: amd64
             archive: CrossBoard-macos-amd64.tar.gz
+            dmg: CrossBoard-macos-amd64.dmg
           - name: macOS Apple Silicon
             runner: macos-15
             goos: darwin
             goarch: arm64
             archive: CrossBoard-macos-arm64.tar.gz
+            dmg: CrossBoard-macos-arm64.dmg
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -69,6 +73,10 @@ jobs:
           mkdir -p dist/package
           if [ "$GOOS" = "windows" ]; then
             go build -o dist/package/crossboard.exe .
+            cp dist/package/crossboard.exe "dist/${{ matrix.binary }}"
+          elif [ "$GOOS" = "linux" ]; then
+            go build -o dist/package/crossboard .
+            cp dist/package/crossboard "dist/${{ matrix.binary }}"
           else
             go build -o dist/package/crossboard .
           fi
@@ -83,10 +91,37 @@ jobs:
         if: matrix.goos != 'windows'
         run: tar -czf "dist/${{ matrix.archive }}" -C dist/package .
 
+      - name: Package macOS app as DMG
+        if: matrix.goos == 'darwin'
+        shell: bash
+        run: |
+          app="dist/dmg-root/CrossBoard.app"
+          contents="$app/Contents"
+          mkdir -p "$contents/MacOS" "$contents/Resources"
+          cp dist/package/crossboard "$contents/MacOS/CrossBoard"
+          cp resources/crossboard_icon.icns "$contents/Resources/CrossBoard.icns"
+          cat > "$contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>CrossBoard</string>
+            <key>CFBundleIconFile</key><string>CrossBoard.icns</string>
+            <key>CFBundleIdentifier</key><string>com.akash23q2.crossboard</string>
+            <key>CFBundleName</key><string>CrossBoard</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>10.13</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          ln -s /Applications dist/dmg-root/Applications
+          hdiutil create -volname CrossBoard -srcfolder dist/dmg-root -ov -format UDZO "dist/${{ matrix.dmg }}"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.archive }}
-          path: dist/${{ matrix.archive }}
+          path: dist/CrossBoard-*
           if-no-files-found: error
 
   publish:
