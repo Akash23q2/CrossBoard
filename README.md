@@ -28,6 +28,8 @@
 
 CrossBoard runs an HTTP and WebSocket server on your computer. Pair it with the Android companion app over your local network or an optional Cloudflare Tunnel to share clipboard content, browse files, send notifications, control the desktop, and cast Android screens or apps. The Android app is maintained separately in the [CrossBoard Android app repository](https://github.com/Akash23q2/crossboard_app).
 
+Linux desktop control supports X11 and Wayland. On Wayland, remote input uses `/dev/uinput` and may require a one-time permission setup; see [Linux and Wayland notes](docs/BUILD.md#linux-and-wayland).
+
 ## Features
 
 - **Clipboard and remote input:** HTTP clipboard endpoints, WebSocket controls, keyboard input, and touchpad gestures.
@@ -35,7 +37,7 @@ CrossBoard runs an HTTP and WebSocket server on your computer. Pair it with the 
 - **Pairing and authorization:** short-lived pairing codes and versioned HS256 JWTs; pairing again revokes the previous token.
 - **LAN discovery:** private-subnet discovery and authenticated device-address refresh.
 - **Remote access:** optional Cloudflare Tunnel, while local access remains available.
-- **Android integration:** terminal ADB setup over USB, optional prompted APK installation, notification popups, installed-app refresh, and `scrcpy` screen or app casting.
+- **Android integration:** clipboard, file transfer, and remote control through the companion app; optional ADB setup and `scrcpy` casting.
 - **Desktop dashboard:** terminal UI for pairing, connection QR codes, ADB setup, logs, settings, and help.
 - **Settings:** server and device ports, timeouts, shared-folder path, and hidden-file visibility.
 
@@ -70,11 +72,11 @@ With CrossBoard running and an Android device paired, use these global shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Alt+C` | Copy the selected desktop text and send it to the Android clipboard. |
-| `Alt+V` | Fetch the Android clipboard, copy it to the desktop clipboard, and paste it. |
-| `Alt+K` | Open the cast manager to mirror the phone or launch an app. |
+| `Alt+C` | Copy the selected desktop text and send it to the paired Android app's clipboard. |
+| `Alt+V` | Fetch the paired Android app's clipboard, copy it to the desktop clipboard, and paste it. |
+| `Alt+K` | Open the cast manager to mirror the phone or launch an app (requires ADB and `scrcpy`). |
 
-Shortcut availability depends on the desktop input backend and permissions. On Linux, CrossBoard needs access to the keyboard input device; see [Build and platform notes](docs/BUILD.md).
+These clipboard shortcuts require the Android app to be paired and available. Shortcut availability depends on the desktop input backend and permissions. On Linux, CrossBoard needs access to the keyboard input device; see [Build and platform notes](docs/BUILD.md).
 
 ## How it works
 
@@ -96,7 +98,7 @@ CrossBoard's companion app provides clipboard transfer, desktop controls, remote
 
 The Android source and APK releases are maintained in the [CrossBoard Android app repository](https://github.com/Akash23q2/crossboard_app).
 
-The companion app is Android-only; there is no iOS app. iPhones can reach the server in Safari, but protected browser features require browser authentication, which is not currently implemented. ADB and `scrcpy` casting are Android-only.
+The companion app is Android-only; there is no iOS app. ADB and `scrcpy` casting are Android-only. ADB is only needed for screen or app casting; clipboard transfer, file transfer, and remote control work over the network without it.
 
 ## Comparison
 
@@ -118,7 +120,7 @@ CrossBoard is useful when you want a self-hosted desktop endpoint, a configurabl
 
 - Go version from `go.mod` to build from source.
 - Android device and a compatible CrossBoard companion app for paired phone features.
-- `adb` and `scrcpy` for Android app/screen casting.
+- `adb` and `scrcpy` (optional) only for Android screen or app casting.
 - `cloudflared` only for internet access through a Cloudflare Tunnel.
 - A graphical notification service for desktop notification popups.
 
@@ -142,18 +144,30 @@ macOS builds are not signed or notarized, so macOS may require allowing the app 
 ## Setup
 
 1. Download the desktop server for your computer's operating system from the table above. Extract the archive if you chose one; for macOS, open the matching DMG and drag **CrossBoard.app** into Applications.
-2. Install Android Debug Bridge (`adb`) on the computer and make sure it is available in your terminal. Install `scrcpy` as well if you want to cast the phone screen or individual apps.
-3. Launch CrossBoard. The server starts automatically and opens the terminal dashboard.
-4. In the dashboard, press `a` to open **ADB setup**. Connect the Android phone to the computer with USB, enable USB debugging in Android developer options, and accept the phone's authorization prompt. Connect the phone to Wi-Fi, then press `c` in the ADB setup panel. CrossBoard enables ADB over TCP on port `2004` and connects to the phone.
-5. When asked whether to install the Android app, press `y` if `crossboard.apk` is available to CrossBoard; it will run `adb install`. Press `n` to skip. If the APK is not present or you prefer to install it separately, download it from the [Android app's latest release](https://github.com/Akash23q2/crossboard_app/releases/latest), then sideload it from the folder containing the APK:
+2. Install the [CrossBoard Android app](https://github.com/Akash23q2/crossboard_app/releases/latest) on the phone and connect the computer and phone to the **same local network (LAN)**.
+3. Launch CrossBoard on the computer. The server starts automatically and displays a QR code in the terminal.
+4. Scan the terminal QR code with the CrossBoard Android app.
+5. Press `p` in the terminal to generate a temporary pairing code, enter that code in the Android app, and you're connected.
+
+Clipboard transfer, file transfer, and remote control work over the network without ADB.
+
+### Optional ADB setup for casting
+
+ADB and `scrcpy` are only needed to mirror the phone screen or cast individual Android apps:
+
+1. Install `adb` and `scrcpy` on the computer.
+2. In the terminal dashboard, press `a` to open **ADB setup**. Connect the phone to the computer by USB, enable USB debugging, and accept the authorization prompt on the phone. Keep the phone on Wi-Fi, then press `c`. CrossBoard enables ADB over TCP on port `2004` and connects to the phone.
+3. If prompted to install the Android app, press `y` to install the available `crossboard.apk` using ADB, or `n` to skip. You can also install it separately from the [latest Android app release](https://github.com/Akash23q2/crossboard_app/releases/latest). From the folder containing the APK, run:
 
    ```sh
    adb install crossboard.apk
    ```
 
-6. Open CrossBoard on Android, use the App/LAN QR code to connect to the desktop server, and press `p` in the desktop dashboard to start pairing. Enter the temporary pairing code in the Android app. Both devices should be on the same local network.
+### Access from another network
 
-For internet access instead of LAN, install `cloudflared`, restart CrossBoard, and press `m` to switch the dashboard to Cloudflared mode before scanning its QR code.
+For remote access, install [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) on the computer, then restart CrossBoard. Press `m` to switch the terminal QR code to Cloudflared mode. The CrossBoard Android app can scan this QR code to connect through the tunnel from another network.
+
+A generic QR-code scanner can open the tunnel URL in a browser, but protected browser requests currently return `401 Unauthorized` because the browser client does not authenticate them. Browser-based clipboard, file, and control actions are not available yet. Use the Android app for those features, including over the Cloudflare Tunnel.
 
 ### Build from source
 

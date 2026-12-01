@@ -4,8 +4,8 @@
 
 - The Go toolchain version declared in `go.mod`.
 - A C/C++ toolchain and platform libraries required by `robotgo` for desktop input.
-- `adb` and `scrcpy` for Android screen or app casting.
-- `cloudflared` for optional remote access through Cloudflare Tunnel.
+- `adb` and `scrcpy` (optional) only for Android screen or app casting.
+- `cloudflared` (optional) for remote access through Cloudflare Tunnel.
 
 ## Build
 
@@ -26,6 +26,20 @@ The build embeds the browser client and the PNG, ICO, and ICNS icons from `resou
 ## Running and platform integration
 
 Run `./crossboard` (or `crossboard.exe`) in a terminal to start the server and dashboard. Linux graphical sessions can install a user-level launcher; macOS installs a `CrossBoard.app` bundle; Windows can install a Start Menu shortcut. Native desktop integration varies by platform and should be built and tested on its target OS.
+
+## Linux and Wayland
+
+CrossBoard supports desktop input on both X11 and Wayland. On Wayland, it uses the kernel `uinput` device for remote mouse and keyboard input. If `/dev/uinput` is not accessible, the log explains the permission setup; one common setup is:
+
+```sh
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/99-crossboard-uinput.rules
+echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+sudo modprobe uinput
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+```
+
+Log out and back in, then restart CrossBoard. Global keyboard shortcuts also require access to the Linux keyboard input devices.
 
 ## Firewall
 
