@@ -45,7 +45,7 @@ ul{padding-left:22px;color:#aaaabc;line-height:1.75}.note{font-size:.9rem}
 <div class="top"><div><h1>CrossBoard help</h1><p class="note">Setup tips and troubleshooting for this computer.</p></div><div class="actions"><button type="button" onclick="window.close()">Close</button></div></div>
 <section class="card">
 <h2>Cloudflare Tunnel</h2>
-<p>Cloudflare Tunnel is optional. Install <code>cloudflared</code> on the computer running CrossBoard and restart CrossBoard. If it starts successfully, press <code>m</code> in the terminal dashboard to switch to Cloudflared mode and show its QR code. Without it, connect using App mode's LAN address and QR code. Press <code>h</code> in the terminal dashboard to open this help page.</p>
+<p>Cloudflare Tunnel is optional. Install <code>cloudflared</code> on the computer running CrossBoard and restart CrossBoard. If it starts successfully, press <code>m</code> in the terminal dashboard to switch to Cloudflared mode and show its QR code and browser access code. Scan the QR code with the CrossBoard app or any QR scanner; the web page asks for the terminal's code. Multiple browsers can use the code, and switching back to App mode clears it without changing Android app pairing. Browser access supports clipboard, remote input, and file transfer. Without the tunnel, connect using App mode's LAN address and QR code. Press <code>h</code> in the terminal dashboard to open this help page.</p>
 <p><a href="https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation" target="_blank" rel="noopener noreferrer">Cloudflare cloudflared installation guide ↗</a></p>
 </section>
 <section class="card">

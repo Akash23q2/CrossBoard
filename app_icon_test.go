@@ -96,6 +96,9 @@ func TestWebPagesUseVersionedCrossBoardIconsWithoutStalePlaceholder(t *testing.T
 			request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:5050/", nil)
 			if test.name == "cast manager" {
 				request = httptest.NewRequest(http.MethodGet, "http://127.0.0.1:5050/apps-manager", nil)
+			} else {
+				request.Header.Set("is_app", "true")
+				request.Header.Set("X-Is-App", "true")
 			}
 			request.RemoteAddr = "127.0.0.1:45678"
 			response := httptest.NewRecorder()

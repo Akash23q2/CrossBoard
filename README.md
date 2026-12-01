@@ -146,7 +146,7 @@ macOS builds are not signed or notarized, so macOS may require allowing the app 
 1. Download the desktop server for your computer's operating system from the table above. Extract the archive if you chose one; for macOS, open the matching DMG and drag **CrossBoard.app** into Applications.
 2. Install the [CrossBoard Android app](https://github.com/Akash23q2/crossboard_app/releases/latest) on the phone and connect the computer and phone to the **same local network (LAN)**.
 3. Launch CrossBoard on the computer. The server starts automatically and displays a QR code in the terminal.
-4. Scan the terminal QR code with the CrossBoard Android app.
+4. In the CrossBoard Android app, scan the QR code shown in the terminal. If you scan the local URL with a regular QR scanner instead, it opens an informational page explaining that pairing must be done through the app and linking to the [Android app repository](https://github.com/Akash23q2/crossboard_app); that page does not pair devices.
 5. Press `p` in the terminal to generate a temporary pairing code, enter that code in the Android app, and you're connected.
 
 Clipboard transfer, file transfer, and remote control work over the network without ADB.
@@ -167,7 +167,7 @@ ADB and `scrcpy` are only needed to mirror the phone screen or cast individual A
 
 For remote access, install [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) on the computer, then restart CrossBoard. Press `m` to switch the terminal QR code to Cloudflared mode. The CrossBoard Android app can scan this QR code to connect through the tunnel from another network.
 
-A generic QR-code scanner can open the tunnel URL in a browser, but protected browser requests currently return `401 Unauthorized` because the browser client does not authenticate them. Browser-based clipboard, file, and control actions are not available yet. Use the Android app for those features, including over the Cloudflare Tunnel.
+To use the web interface, scan the Cloudflared QR code with any QR scanner and enter the browser access code displayed in the terminal. The code is held in memory, works for multiple browser clients, and is cleared when you switch back to App mode or stop CrossBoard. Browser access supports clipboard, trackpad/keyboard controls, and file browsing/transfers; it does not change or revoke Android app pairing.
 
 ### Build from source
 

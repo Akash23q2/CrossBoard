@@ -88,6 +88,7 @@ func main() {
 	startKeyBindingListener()
 	//register routes
 	http.HandleFunc("/pair", pairHandler)
+	http.HandleFunc("/web-access", webAccessHandler)
 	http.HandleFunc("/discover", discoverHandler)
 	http.HandleFunc("/crossboard_icon.ico", appIconHandler)
 	http.HandleFunc("/crossboard_icon.png", appIconHandler)

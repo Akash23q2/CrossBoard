@@ -125,6 +125,33 @@
     to   { opacity: 1; transform: translateY(0); }
   }
 
+  #webAccessGate {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(10, 10, 15, 0.97);
+  }
+
+  #webAccessGate[hidden] { display: none; }
+  .web-access-card { width: min(100%, 440px); }
+  .web-access-card p { color: var(--muted); line-height: 1.6; margin-bottom: 18px; }
+  .web-access-card input {
+    width: 100%;
+    padding: 14px;
+    margin-bottom: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font: 600 1.3rem 'IBM Plex Mono', monospace;
+    letter-spacing: 0.25em;
+    text-align: center;
+  }
+  #webAccessStatus { min-height: 1.5em; color: var(--error); font-size: 0.8rem; }
+
   .card:nth-child(2) { animation-delay: 0.05s; }
   .card:nth-child(3) { animation-delay: 0.10s; }
   .card:nth-child(4) { animation-delay: 0.15s; }
@@ -677,6 +704,16 @@
 </style>
 </head>
 <body>
+<div id="webAccessGate" role="dialog" aria-modal="true" aria-labelledby="webAccessTitle">
+  <form class="card web-access-card" id="webAccessForm">
+    <div class="card-label">// cloudflared access</div>
+    <h1 id="webAccessTitle" style="font-family:'Syne',sans-serif;margin-bottom:12px;">Enter access code</h1>
+    <p>Enter the browser access code displayed in the CrossBoard terminal.</p>
+    <input id="webAccessCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" aria-label="Eight-digit access code" required>
+    <button class="btn-primary" type="submit" style="width:100%;">CONNECT</button>
+    <p id="webAccessStatus" role="status" aria-live="polite"></p>
+  </form>
+</div>
 <div class="container">
 
   <header>
@@ -851,6 +888,46 @@
 <script>
   const BASE   = window.location.origin;
   const WS_URL = BASE.replace(/^http/, 'ws') + '/ws';
+  const webAccessGate = document.getElementById('webAccessGate');
+  const webAccessStatus = document.getElementById('webAccessStatus');
+  const webAccessForm = document.getElementById('webAccessForm');
+
+  async function checkWebAccessSession() {
+    try {
+      const response = await fetch(`${BASE}/web-access`, { credentials: 'same-origin' });
+      if (response.ok) {
+        webAccessGate.hidden = true;
+        return;
+      }
+    } catch {}
+    webAccessGate.hidden = false;
+    document.getElementById('webAccessCode').focus();
+  }
+
+  webAccessForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const code = document.getElementById('webAccessCode').value.trim();
+    webAccessStatus.textContent = 'Checking code…';
+    try {
+      const response = await fetch(`${BASE}/web-access`, {
+        method: 'POST',
+        headers: { 'X-CrossBoard-Pairing-Code': code },
+        credentials: 'same-origin'
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.message || 'Access code was not accepted');
+      }
+      document.getElementById('webAccessCode').value = '';
+      webAccessGate.hidden = true;
+      webAccessStatus.textContent = '';
+      checkHealth();
+    } catch (error) {
+      webAccessStatus.textContent = error.message;
+    }
+  });
+
+  checkWebAccessSession();
 
   let ws = null, wsReady = false;
   let currentMode = 'keyboard';
