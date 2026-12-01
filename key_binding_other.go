@@ -38,7 +38,7 @@ func startKeyBindingListener() {
 		if globalHotkeysSuppressed() {
 			return
 		}
-		runDesktopShortcut("scrcpy")
+		runDesktopShortcut()
 	})
 	appLogf("global shortcuts enabled: Alt+C/V clipboard; Alt+K scrcpy")
 	go hook.Process(hook.Start())
