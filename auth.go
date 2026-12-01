@@ -15,6 +15,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,7 @@ const (
 	maxPairDeviceNameSize = 128
 	maxPairPlatformSize   = 32
 	pairStateMaxBytes     = 4096
+	webAccessCookieName   = "crossboard_web_session"
 )
 
 type pairingPersistentState struct {
@@ -83,6 +85,213 @@ var pairingAuth = struct {
 	loaded         bool
 	attempts       map[string][]time.Time
 }{attempts: make(map[string][]time.Time)}
+
+var webAccessAuth = struct {
+	sync.Mutex
+	enabled  bool
+	code     string
+	sessions map[string]struct{}
+	attempts map[string][]time.Time
+}{sessions: make(map[string]struct{}), attempts: make(map[string][]time.Time)}
+
+func startWebAccessMode() (string, error) {
+	number, err := rand.Int(rand.Reader, bigIntRange)
+	if err != nil {
+		return "", fmt.Errorf("generate browser access code: %w", err)
+	}
+	code := fmt.Sprintf("%08d", number.Int64()+10000000)
+	webAccessAuth.Lock()
+	webAccessAuth.enabled = true
+	webAccessAuth.code = code
+	webAccessAuth.sessions = make(map[string]struct{})
+	webAccessAuth.attempts = make(map[string][]time.Time)
+	webAccessAuth.Unlock()
+	return code, nil
+}
+
+func stopWebAccessMode() {
+	webAccessAuth.Lock()
+	webAccessAuth.enabled = false
+	webAccessAuth.code = ""
+	webAccessAuth.sessions = make(map[string]struct{})
+	webAccessAuth.attempts = make(map[string][]time.Time)
+	webAccessAuth.Unlock()
+}
+
+func webAccessEnabled() bool {
+	webAccessAuth.Lock()
+	defer webAccessAuth.Unlock()
+	return webAccessAuth.enabled
+}
+
+func hasWebAccessSession(r *http.Request) bool {
+	cookie, err := r.Cookie(webAccessCookieName)
+	if err != nil || cookie.Value == "" {
+		return false
+	}
+	webAccessAuth.Lock()
+	defer webAccessAuth.Unlock()
+	if !webAccessAuth.enabled {
+		return false
+	}
+	_, ok := webAccessAuth.sessions[cookie.Value]
+	return ok
+}
+
+func webAccessHandler(w http.ResponseWriter, r *http.Request) {
+	if !isCloudflaredRequest(r) || isAppRequest(r) {
+		http.NotFound(w, r)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		if !hasWebAccessSession(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodPost:
+		issueWebAccessSession(w, r)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func issueWebAccessSession(w http.ResponseWriter, r *http.Request) {
+	ip, err := webAccessClientIP(r)
+	if err != nil {
+		writePairError(w, http.StatusBadRequest, "invalid_client", "could not determine client IP")
+		return
+	}
+
+	webAccessAuth.Lock()
+	defer webAccessAuth.Unlock()
+	if !webAccessAuth.enabled || webAccessAuth.code == "" {
+		writePairError(w, http.StatusForbidden, "web_access_inactive", "Cloudflared browser access is not active")
+		return
+	}
+	now := time.Now()
+	attempts := webAccessAuth.attempts[ip]
+	cutoff := now.Add(-pairingAttemptWindow)
+	recent := attempts[:0]
+	for _, attempt := range attempts {
+		if attempt.After(cutoff) {
+			recent = append(recent, attempt)
+		}
+	}
+	webAccessAuth.attempts[ip] = recent
+	if len(recent) >= maxPairingAttempts {
+		writePairError(w, http.StatusTooManyRequests, "rate_limited", "too many browser access attempts, try again later")
+		return
+	}
+	code := strings.TrimSpace(r.Header.Get("X-CrossBoard-Pairing-Code"))
+	if subtle.ConstantTimeCompare([]byte(code), []byte(webAccessAuth.code)) != 1 {
+		if len(webAccessAuth.attempts) >= 1024 {
+			for key, attempts := range webAccessAuth.attempts {
+				if len(attempts) == 0 || !attempts[len(attempts)-1].After(cutoff) {
+					delete(webAccessAuth.attempts, key)
+				}
+			}
+		}
+		webAccessAuth.attempts[ip] = append(webAccessAuth.attempts[ip], now)
+		writePairError(w, http.StatusUnauthorized, "invalid_web_access_code", "invalid browser access code")
+		return
+	}
+	sessionBytes := make([]byte, 32)
+	if _, err := rand.Read(sessionBytes); err != nil {
+		writePairError(w, http.StatusInternalServerError, "server_error", "could not create browser session")
+		return
+	}
+	session := base64.RawURLEncoding.EncodeToString(sessionBytes)
+	webAccessAuth.sessions[session] = struct{}{}
+	delete(webAccessAuth.attempts, ip)
+	http.SetCookie(w, &http.Cookie{
+		Name:     webAccessCookieName,
+		Value:    session,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func webAccessClientIP(r *http.Request) (string, error) {
+	if forwardedIP := net.ParseIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); forwardedIP != nil {
+		return forwardedIP.String(), nil
+	}
+	return requestIP(r)
+}
+
+func isCloudflaredRequest(r *http.Request) bool {
+	tunnel, _ := getServerURLs()
+	tunnelURL, err := url.Parse(tunnel)
+	if err != nil || tunnelURL.Scheme != "https" || tunnelURL.Hostname() == "" {
+		return false
+	}
+	remoteIP, err := requestIP(r)
+	if err != nil || !net.ParseIP(remoteIP).IsLoopback() {
+		return false
+	}
+	host := r.Host
+	if requestHost, _, err := net.SplitHostPort(host); err == nil {
+		host = requestHost
+	}
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	return strings.EqualFold(host, tunnelURL.Hostname())
+}
+
+func isLocalNetworkRequest(r *http.Request) bool {
+	ip, err := requestIP(r)
+	if err != nil {
+		return false
+	}
+	address := net.ParseIP(ip)
+	return address != nil && (address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast())
+}
+
+func isWebAccessRoute(r *http.Request) bool {
+	if !isCloudflaredRequest(r) || isAppRequest(r) {
+		return false
+	}
+	switch {
+	case r.URL.Path == "/" && r.Method == http.MethodGet:
+		return webAccessEnabled()
+	case r.URL.Path == "/web-access" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
+		return webAccessEnabled() && isSameOriginWebRequest(r)
+	case (r.URL.Path == "/health" || r.URL.Path == "/clipboard" ||
+		r.URL.Path == "/clipboard/send" || r.URL.Path == "/ws" || r.URL.Path == "/help" ||
+		r.URL.Path == "/listfiles") && r.Method == http.MethodGet:
+		return hasWebAccessSession(r) && isSameOriginWebRequest(r)
+	case r.URL.Path == "/uploadfile" && r.Method == http.MethodPost:
+		return hasWebAccessSession(r) && isSameOriginWebRequest(r)
+	case strings.HasPrefix(r.URL.Path, "/getfile/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		return hasWebAccessSession(r) && isSameOriginWebRequest(r)
+	default:
+		return false
+	}
+}
+
+func isSameOriginWebRequest(r *http.Request) bool {
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		parsedOrigin, err := url.Parse(origin)
+		if err != nil || parsedOrigin.Scheme != "https" || parsedOrigin.User != nil ||
+			parsedOrigin.Path != "" || parsedOrigin.RawQuery != "" || parsedOrigin.Fragment != "" {
+			return false
+		}
+		originPort := parsedOrigin.Port()
+		if originPort != "" && originPort != "443" {
+			return false
+		}
+		tunnel, _ := getServerURLs()
+		tunnelURL, err := url.Parse(tunnel)
+		return err == nil && strings.EqualFold(parsedOrigin.Hostname(), tunnelURL.Hostname())
+	}
+	fetchSite := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
+	return fetchSite == "" || strings.EqualFold(fetchSite, "same-origin")
+}
 
 func loadPairingAuthState() error {
 	configState.RLock()
@@ -518,15 +727,27 @@ func authenticateRequests(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if r.URL.Path == "/" && r.Method == http.MethodGet && !isAppRequest(r) && !isCloudflaredRequest(r) && isLocalNetworkRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.URL.Path == "/crossboard_icon.ico" || r.URL.Path == "/crossboard_icon.png" {
 			next.ServeHTTP(w, r)
 			return
 		}
 		if isLocalDesktopRoute(r) {
 			if !isLocalRequest(r) {
+				if r.URL.Path == "/help" && isWebAccessRoute(r) {
+					next.ServeHTTP(w, r)
+					return
+				}
 				http.Error(w, "available only from the CrossBoard computer", http.StatusForbidden)
 				return
 			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		if isWebAccessRoute(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

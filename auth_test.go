@@ -66,6 +66,31 @@ func setupPairingAuthTest(t *testing.T) {
 	})
 }
 
+func setupWebAccessTest(t *testing.T) string {
+	t.Helper()
+	previousTunnel, previousLAN := getServerURLs()
+	setServerURLs("https://crossboard.example", previousLAN)
+	stopWebAccessMode()
+	code, err := startWebAccessMode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		stopWebAccessMode()
+		setServerURLs(previousTunnel, previousLAN)
+	})
+	return code
+}
+
+func browserAccessTestHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/web-access", webAccessHandler)
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return authenticateRequests(mux)
+}
+
 func performPair(t *testing.T, code, ip string) (int, pairResponse) {
 	t.Helper()
 	request := httptest.NewRequest(http.MethodPost, "/pair", strings.NewReader(`{"code":"`+code+`","device_name":"Pixel 9","platform":"android"}`))
@@ -83,6 +108,215 @@ func performPair(t *testing.T, code, ip string) (int, pairResponse) {
 		}
 	}
 	return response.Code, result
+}
+
+func TestCloudflaredBrowserAccessAllowsMultipleIsolatedSessions(t *testing.T) {
+	setupPairingAuthTest(t)
+	webCode := setupWebAccessTest(t)
+	appCode, err := startPairingMode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairingStatusBefore, _ := pairingStatus()
+	if pairingStatusBefore != appCode {
+		t.Fatal("starting browser access changed the app pairing code")
+	}
+	status, appPair := performPair(t, appCode, "192.0.2.61")
+	if status != http.StatusOK {
+		t.Fatalf("app pairing status = %d, want 200", status)
+	}
+
+	handler := browserAccessTestHandler()
+	cloudflaredRequest := func(method, path string) *http.Request {
+		request := httptest.NewRequest(method, "https://crossboard.example"+path, nil)
+		request.RemoteAddr = "127.0.0.1:45678"
+		return request
+	}
+
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, cloudflaredRequest(http.MethodGet, "/"))
+	if page.Code != http.StatusNoContent {
+		t.Fatalf("Cloudflared page status = %d, want 204", page.Code)
+	}
+
+	var browserCookies []*http.Cookie
+	for index := 0; index < 2; index++ {
+		request := cloudflaredRequest(http.MethodPost, "/web-access")
+		request.Header.Set("X-CrossBoard-Pairing-Code", webCode)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("browser %d code exchange status = %d, want 204; body = %s", index, response.Code, response.Body.String())
+		}
+		cookies := response.Result().Cookies()
+		if len(cookies) != 1 || cookies[0].Name != webAccessCookieName || !cookies[0].HttpOnly || !cookies[0].Secure {
+			t.Fatalf("browser %d session cookie = %+v", index, cookies)
+		}
+		browserCookies = append(browserCookies, cookies[0])
+	}
+	if browserCookies[0].Value == browserCookies[1].Value {
+		t.Fatal("separate browser clients received the same session token")
+	}
+
+	for index, cookie := range browserCookies {
+		request := cloudflaredRequest(http.MethodGet, "/clipboard")
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Errorf("browser %d clipboard request status = %d, want 204", index, response.Code)
+		}
+
+		request = cloudflaredRequest(http.MethodGet, "/clipboard")
+		request.AddCookie(cookie)
+		request.Header.Set("Origin", "https://another-tunnel.example")
+		response = httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Errorf("browser %d cross-origin clipboard request status = %d, want 401", index, response.Code)
+		}
+
+		request = cloudflaredRequest(http.MethodGet, "/settings")
+		request.AddCookie(cookie)
+		response = httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Errorf("browser %d settings request status = %d, want 403", index, response.Code)
+		}
+
+		request = cloudflaredRequest(http.MethodGet, "/help")
+		request.AddCookie(cookie)
+		response = httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Errorf("browser %d help request status = %d, want 204", index, response.Code)
+		}
+	}
+
+	appRequest := cloudflaredRequest(http.MethodGet, "/health")
+	appRequest.Header.Set("Authorization", "Bearer "+appPair.Token)
+	appRequest.Header.Set("is_app", "true")
+	appRequest.Header.Set("X-Is-App", "true")
+	appResponse := httptest.NewRecorder()
+	handler.ServeHTTP(appResponse, appRequest)
+	if appResponse.Code != http.StatusNoContent {
+		t.Fatalf("app JWT request status = %d, want 204", appResponse.Code)
+	}
+	pairingStatusAfter, _ := pairingStatus()
+	if pairingStatusAfter != "" {
+		t.Fatalf("browser sessions changed app pairing state; pending code = %q", pairingStatusAfter)
+	}
+}
+
+func TestCloudflaredBrowserAccessRequiresTunnelModeAndLimitsRoutes(t *testing.T) {
+	code := setupWebAccessTest(t)
+	handler := browserAccessTestHandler()
+
+	request := httptest.NewRequest(http.MethodPost, "https://crossboard.example/web-access", nil)
+	request.RemoteAddr = "192.168.1.40:45678"
+	request.Header.Set("X-CrossBoard-Pairing-Code", code)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("non-loopback code exchange status = %d, want 401", response.Code)
+	}
+
+	request = httptest.NewRequest(http.MethodPost, "http://192.168.1.40/web-access", nil)
+	request.RemoteAddr = "127.0.0.1:45678"
+	request.Header.Set("X-CrossBoard-Pairing-Code", code)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("non-tunnel code exchange status = %d, want 401", response.Code)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "https://crossboard.example/clipboard", nil)
+	request.RemoteAddr = "127.0.0.1:45678"
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("clipboard without browser session status = %d, want 401", response.Code)
+	}
+
+	request = httptest.NewRequest(http.MethodPost, "https://crossboard.example/web-access", nil)
+	request.RemoteAddr = "127.0.0.1:45678"
+	request.Header.Set("X-CrossBoard-Pairing-Code", "00000000")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("invalid code status = %d, want 401", response.Code)
+	}
+
+	request = httptest.NewRequest(http.MethodPost, "https://crossboard.example/web-access", nil)
+	request.RemoteAddr = "127.0.0.1:45678"
+	request.Header.Set("X-CrossBoard-Pairing-Code", code)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("valid code status = %d, want 204", response.Code)
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("valid code response cookies = %v, want one", cookies)
+	}
+
+	stopWebAccessMode()
+	request = httptest.NewRequest(http.MethodGet, "https://crossboard.example/clipboard", nil)
+	request.RemoteAddr = "127.0.0.1:45678"
+	request.AddCookie(cookies[0])
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("clipboard request after disabling browser access status = %d, want 401", response.Code)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "https://crossboard.example/", nil)
+	request.RemoteAddr = "127.0.0.1:45678"
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("page request after disabling browser access status = %d, want 401", response.Code)
+	}
+}
+
+func TestRootShowsLocalPairingGuidanceAndCloudflaredWebAppSeparately(t *testing.T) {
+	previousTunnel, previousLAN := getServerURLs()
+	setServerURLs("", "")
+	t.Cleanup(func() { setServerURLs(previousTunnel, previousLAN) })
+
+	handler := authenticateRequests(http.HandlerFunc(root))
+	request := httptest.NewRequest(http.MethodGet, "http://192.168.1.10:5050/", nil)
+	request.RemoteAddr = "192.168.1.20:45678"
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("local root status = %d, want 200", response.Code)
+	}
+	for _, want := range []string{"scan the QR code shown in the server terminal", "https://github.com/Akash23q2/crossboard_app"} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Errorf("local landing page is missing %q", want)
+		}
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "http://192.168.1.10:5050/health", nil)
+	request.RemoteAddr = "192.168.1.20:45678"
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("local health request without app auth status = %d, want 401", response.Code)
+	}
+
+	setupWebAccessTest(t)
+	request = httptest.NewRequest(http.MethodGet, "https://crossboard.example/", nil)
+	request.RemoteAddr = "127.0.0.1:45678"
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `id="webAccessGate"`) {
+		t.Fatalf("Cloudflared root should show the code-gated web app; status = %d", response.Code)
+	}
+	if strings.Contains(response.Body.String(), "Get the CrossBoard Android app") {
+		t.Fatal("Cloudflared root should not show the local pairing landing page")
+	}
 }
 
 func TestPairHandlerIssuesVersionedJWTAndRePairRevokesPreviousToken(t *testing.T) {

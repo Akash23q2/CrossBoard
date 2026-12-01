@@ -107,6 +107,7 @@ func TestDashboardDoesNotShowHelpContentAndRemovesFileHotkey(t *testing.T) {
 }
 
 func TestDashboardModeSwitchesBetweenLANAndCloudflaredQR(t *testing.T) {
+	t.Cleanup(stopWebAccessMode)
 	serverURLs.Lock()
 	previousTunnel, previousLAN := serverURLs.tunnel, serverURLs.lan
 	serverURLs.tunnel = "https://crossboard.example"
@@ -126,7 +127,7 @@ func TestDashboardModeSwitchesBetweenLANAndCloudflaredQR(t *testing.T) {
 	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	model = updated.(dashboardModel)
 	tunnelView := model.View()
-	for _, want := range []string{"CLOUDFLARED MODE · INTERNET", "CLOUDFLARE · https://crossboard.example", "https://crossboard.example"} {
+	for _, want := range []string{"CLOUDFLARED MODE · INTERNET", "CLOUDFLARE · https://crossboard.example", "Browser access code:", "https://crossboard.example"} {
 		if !strings.Contains(tunnelView, want) {
 			t.Errorf("Cloudflared mode is missing %q", want)
 		}

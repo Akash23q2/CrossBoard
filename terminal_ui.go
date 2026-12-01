@@ -24,6 +24,7 @@ type dashboardModel struct {
 	readOnly                 bool
 	showShortcuts            bool
 	cloudflaredMode          bool
+	webAccessCode            string
 	showADBSetup             bool
 	pairingCode              string
 	pairedIP                 string
@@ -143,8 +144,22 @@ func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case "m", "t":
 			m.cloudflaredMode = !m.cloudflaredMode
 			if m.cloudflaredMode {
+				tunnel, _ := getServerURLs()
+				if tunnel == "" {
+					m.status = "Cloudflared tunnel is unavailable"
+					break
+				}
+				code, err := startWebAccessMode()
+				if err != nil {
+					m.cloudflaredMode = false
+					m.status = "Browser access code could not be generated: " + err.Error()
+					break
+				}
+				m.webAccessCode = code
 				m.status = "Cloudflared mode: scan this QR for internet access"
 			} else {
+				stopWebAccessMode()
+				m.webAccessCode = ""
 				m.status = "App mode: scan this QR on your local network"
 			}
 		case "s":
@@ -190,6 +205,12 @@ func (m dashboardModel) View() string {
 	out.WriteString("  " + dashboardTitleStyle.Render(modeLabel) + "\n")
 	out.WriteString(dashboardPanelStyle.Render(qrText))
 	out.WriteString("\n")
+	if m.cloudflaredMode && m.webAccessCode != "" {
+		out.WriteString(dashboardPanelStyle.Render(
+			"Browser access code: " + m.webAccessCode + "\nEnter this code on the Cloudflare web page. It works for multiple browsers and is cleared when you return to App mode.",
+		))
+		out.WriteString("\n")
+	}
 	if m.pairingCode != "" || m.pairedIP != "" {
 		var pairing strings.Builder
 		if m.pairedIP != "" {
@@ -220,6 +241,9 @@ func (m dashboardModel) View() string {
 	out.WriteString("\n" + dashboardTitleStyle.Render("RECENT LOGS") + "\n")
 
 	logLimit := height - 19
+	if m.cloudflaredMode && m.webAccessCode != "" {
+		logLimit -= 3
+	}
 	if m.pairingCode != "" || m.pairedIP != "" {
 		logLimit -= 4
 	}
