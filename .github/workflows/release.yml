@@ -55,6 +55,10 @@ jobs:
           update: true
           install: mingw-w64-x86_64-gcc
 
+      - name: Exclude Windows resource from macOS build
+        if: matrix.goos == 'darwin'
+        run: rm resource.syso
+
       - name: Build executable
         shell: bash
         env:
