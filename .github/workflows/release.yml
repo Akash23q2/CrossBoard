@@ -4,12 +4,23 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      build_ref:
+        description: "Git ref to build (defaults to the selected ref)"
+        required: false
+        type: string
+      publish_tag:
+        description: "Existing release tag to update; leave blank for build-only validation"
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.forced != true
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -42,6 +53,9 @@ jobs:
             dmg: CrossBoard-macos-arm64.dmg
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.build_ref || github.sha }}
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -125,6 +139,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: (github.event_name == 'push' && github.event.forced != true) || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_tag != '')
     name: Publish release assets
     needs: build
     runs-on: ubuntu-24.04
@@ -138,5 +153,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/CrossBoard-* --title "CrossBoard $TAG" --generate-notes
+          TAG: ${{ github.event.inputs.publish_tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/CrossBoard-* --clobber
+          else
+            gh release create "$TAG" dist/CrossBoard-* --title "CrossBoard $TAG" --generate-notes
+          fi
