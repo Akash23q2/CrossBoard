@@ -348,6 +348,24 @@ func TestPairHandlerIssuesVersionedJWTAndRePairRevokesPreviousToken(t *testing.T
 	if claims.PairID != first.PairID || claims.Ver != first.Version || claims.Issued == 0 {
 		t.Fatalf("JWT claims = %+v, response = %+v", claims, first)
 	}
+	var claimFields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &claimFields); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasExpiry := claimFields["exp"]; hasExpiry {
+		t.Fatal("paired JWT unexpectedly contains an expiration claim")
+	}
+	claims.Issued = time.Now().Add(-100 * 365 * 24 * time.Hour).Unix()
+	pairingAuth.RLock()
+	secret := append([]byte(nil), pairingAuth.secret...)
+	pairingAuth.RUnlock()
+	oldIssuedToken, err := signPairToken(secret, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPairToken(oldIssuedToken); err != nil {
+		t.Fatalf("token with an old issued-at timestamp was rejected: %v", err)
+	}
 
 	secondCode, err := startPairingMode()
 	if err != nil {
