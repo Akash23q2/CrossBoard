@@ -44,7 +44,7 @@ func refreshQRCodes() {
 }
 
 func castActiveAppDevice() error {
-	ip, err := activeCastDeviceIP()
+	ip, err := discoverActiveCastDeviceIP(discoverPairedAndroidDevice)
 	if err != nil {
 		return err
 	}
@@ -53,6 +53,17 @@ func castActiveAppDevice() error {
 	}
 	appLogf("started scrcpy for paired app device %s on ADB TCP port %s", ip, scrcpyTCPPort)
 	return nil
+}
+
+func discoverActiveCastDeviceIP(discover func() (bool, error)) (string, error) {
+	found, err := discover()
+	if err != nil {
+		return "", fmt.Errorf("could not refresh the paired app device address before casting: %w", err)
+	}
+	if !found {
+		return "", fmt.Errorf("could not find the paired app device on the current local network; reconnect the phone to Wi-Fi and try again")
+	}
+	return activeCastDeviceIP()
 }
 
 func activeCastDeviceIP() (string, error) {

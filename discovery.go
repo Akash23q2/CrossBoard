@@ -288,16 +288,21 @@ func runLANDeviceDiscovery() {
 }
 
 func discoverPairedAndroidDevices() error {
+	_, err := discoverPairedAndroidDevice()
+	return err
+}
+
+func discoverPairedAndroidDevice() (bool, error) {
 	subnets, err := privateLANSubnets()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(subnets) == 0 {
-		return nil
+		return false, nil
 	}
 	for _, subnet := range subnets {
 		if discoverAndroidByUDP(subnet) {
-			return nil
+			return true, nil
 		}
 	}
 	return discoverAndroidByHTTP(subnets)
@@ -416,7 +421,7 @@ func discoverAndroidByUDP(subnet privateLANSubnet) bool {
 	}
 }
 
-func discoverAndroidByHTTP(subnets []privateLANSubnet) error {
+func discoverAndroidByHTTP(subnets []privateLANSubnet) (bool, error) {
 	client := &http.Client{
 		Timeout:   discoveryHTTPTimeout,
 		Transport: &http.Transport{Proxy: nil},
@@ -449,7 +454,7 @@ func discoverAndroidByHTTP(subnets []privateLANSubnet) error {
 	}
 	close(ports)
 	workers.Wait()
-	return nil
+	return found.Load(), nil
 }
 
 func scanAndroidHTTPHost(client *http.Client, ip string) bool {
